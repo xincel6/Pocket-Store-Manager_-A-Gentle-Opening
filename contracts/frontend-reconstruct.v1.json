@@ -25,6 +25,14 @@
     ],
     "sizeSteps": ["sm", "md", "lg"],
     "sizeKeys": ["homeHero", "productCard", "carousel"],
+    "layoutWrapModes": ["nowrap", "wrap"],
+    "shadowStyles": ["none", "soft", "card", "float"],
+    "borderWidths": ["none", "hairline", "strong"],
+    "alignSelfValues": ["auto", "start", "center", "end", "stretch"],
+    "overflowValues": ["visible", "hidden"],
+    "textAlignValues": ["left", "center", "right"],
+    "lineHeightSteps": ["tight", "normal", "loose"],
+    "letterSpacingSteps": ["none", "tight", "wide"],
     "regionTypes": [
       "header",
       "hero",
@@ -185,9 +193,14 @@
       "width",
       "minHeight",
       "backgroundColorToken",
-      "borderColorToken"
+      "borderColorToken",
+      "wrap",
+      "shadow",
+      "borderWidth",
+      "alignSelf",
+      "overflow"
     ],
-    "textStyle": ["size", "weight", "colorToken"],
+    "textStyle": ["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing"],
     "draftPageJson": [
       "navigationBarTitleText",
       "navigationBarBackgroundColor",

@@ -753,7 +753,7 @@ test('P4 服务层：浏览器模式如实 DESKTOP_REQUIRED，不伪造本地生
   unsubscribe();
 });
 
-test('P4 服务层：桌面桥接只调用 8 个语义 API，并把失败归一化', async () => {
+test('P4 服务层：桌面桥接只调用 9 个语义 API，并把失败归一化', async () => {
   const service = await import('../src/services/frontendReconstruct/frontendReconstructService.js');
   const calls = [];
   const api = {
@@ -761,6 +761,7 @@ test('P4 服务层：桌面桥接只调用 8 个语义 API，并把失败归一�
     analyzeFrontend: async (payload) => { calls.push(['analyze', payload]); return { ok: true, response: plannedResponse() }; },
     buildCandidate: async (payload) => { calls.push(['build', payload]); return buildResult(); },
     validateCandidate: async () => ({ ok: true }),
+    restoreCandidate: async (payload) => { calls.push(['restore', payload]); return { ok: true, candidate: { candidateId: 'cand-home-1', attempt: 1 }, verification: { static: { ok: true }, runtime: null } }; },
     verifyCandidate: async () => verifyResult(),
     adoptCandidate: async () => ({ ok: true, adoption: { candidateId: 'cand-home-1' } }),
     discardCandidate: async () => ({ ok: true }),
@@ -791,9 +792,14 @@ test('P4 服务层：桌面桥接只调用 8 个语义 API，并把失败归一�
   assert.equal(calls[0][1].consent.host, '127.0.0.1:3000');
   assert.equal(calls[0][1].consent.confirmedAt, '2026-11-19T06:00:00.000Z');
 
+  const restored = await created.restoreCandidate({ projectId: 'p_abc12345', runId: 'frun-bridge-1', attempt: 1 });
+  assert.equal(restored.ok, true);
+  assert.equal(calls[1][0], 'restore');
+  assert.equal(calls[1][1].attempt, 1);
+
   const built = await created.buildCandidate({ runId: 'frun-bridge-1', projectId: 'p_abc12345', draft: plannedResponse().draft });
   assert.equal(built.ok, true);
-  assert.equal(calls[1][0], 'build');
+  assert.equal(calls[2][0], 'build');
 
   const cancel = await created.cancelRun({ runId: 'frun-bridge-1' });
   assert.equal(cancel.ok, false);
@@ -801,14 +807,19 @@ test('P4 服务层：桌面桥接只调用 8 个语义 API，并把失败归一�
   assert.match(cancel.message, /没有可取消的任务/);
 });
 
-test('P4 App.jsx 只做组合根：导入 domain 与服务，并把 frontendPanel 交给旧面板', () => {
+test('P4 App.jsx 只做组合根：参考图重构在独立相位，frontendPanel 仍交给旧面板', () => {
   const source = read(APP_PATH);
   assert.match(source, /import\s+FrontendCandidatePanel\s+from\s+'\.\/components\/screenRef\/FrontendCandidatePanel\.jsx'/);
+  assert.match(source, /import\s+FrontendReconstructStage\s+from\s+'\.\/components\/screenRef\/FrontendReconstructStage\.jsx'/);
   assert.match(source, /from\s+'\.\/domain\/frontendReconstruct\.mjs'/);
   assert.match(source, /createFrontendReconstructService/);
   assert.match(source, /buildFrontendReconstructView\(frontendState\)/);
   assert.match(source, /frontendPanel=\{frontendCandidatePanel\}/);
   assert.match(source, /<ScreenReferencePanel[\s\S]*?view=\{state\.screenRef\.view\}/, '旧识别兼容区必须保留');
+  assert.match(source, /case PHASES\.FRONTEND_RECONSTRUCT:/);
+  assert.match(source, /<FrontendReconstructStage[\s\S]*?renderReferenceReconstructPanel\(\)/);
+  assert.match(source, /<StoreInfoSections[\s\S]*?environment=\{environmentSection\}/);
+  assert.doesNotMatch(source, /reference=\{referenceSection\}/, '参考图不得继续挂在门店资料阶段');
   // 业务判断不能在 App 里另起一套：采用门槛只能来自 view。
   assert.match(source, /frontendView\.canAdopt/);
   assert.match(source, /frontendView\.adoptNeedsPartialConfirm/);
@@ -868,20 +879,28 @@ test('P4 ScreenReferencePanel 保留旧链路并承载新面板；新控件名�
   });
 });
 
-test('P4 agent:smoke 增加候选前端主链 UIA 断言（不伪造通过）', () => {
+test('P4 图片状态文案：只有真的没有识别结果才说「识别失败」', () => {
+  const panel = read(COMPAT_PANEL_PATH);
+  assert.match(panel, /const analysisStatus = frontendView\?\.analysis\?\.status/);
+  assert.match(panel, /已识别，生成未完成/);
+  assert.match(panel, /已识别，不支持/);
+  assert.doesNotMatch(panel, /status === 'rejected' \|\| status === 'failed'\) return '识别失败'/);
+});
+
+test('P4 agent:smoke 增加参考图重构工作区 UIA 断言（不伪造通过）', () => {
   const source = read(SMOKE_PATH);
   assert.match(source, /FRONTEND_PANEL_TEXTS/);
-  assert.match(source, /'门店经营资料'/);
-  assert.match(source, /'风格与图片素材'/);
-  assert.match(source, /'识别菜品并回写'/);
-  assert.match(source, /'添加环境图片'/);
+  assert.match(source, /'参考图重构工作区'/);
   assert.match(source, /'上传截图'/);
   assert.match(source, /'识别并生成候选方案'/);
   assert.match(source, /'补充要求'/);
-  assert.match(source, /'目标页面：首页'/);
+  assert.match(source, /'目标页（首页或菜单页）'/);
+  assert.match(source, /'返回模板库匹配'/);
   assert.match(source, /function assertFrontendPanel/);
+  assert.match(source, /function isReferenceStageReady/);
+  assert.match(source, /name\.includes\('：'\)/, '只点可访问的页面骨架步骤，不激活 disabled 按钮');
   assert.match(source, /NOT_VISIBLE/);
-  assert.match(source, /assertSnap\(snap, FRONTEND_PANEL_TEXTS, '候选前端主链控件'\)/);
+  assert.match(source, /assertSnap\(snap, FRONTEND_PANEL_TEXTS, '参考图重构工作区控件'\)/);
 });
 
 test('P5 接线 adoptionBridge：采用记录带 overlay/摘要/上一版，撤销恢复上一版', async () => {
@@ -1059,7 +1078,13 @@ test('P5 接线 App：project:load 传 candidateCheck，自动保存带候选，
   assert.match(source, /hydrated\.frontendCandidate\.status !== 'none'/);
   // 自动保存：候选记录随 toDocument 落盘，并触发依赖。
   assert.match(source, /frontendCandidate: adoptionStateSlice\(frontendCandidateRecord\)/);
-  assert.match(source, /frontendCandidateRecord,\s*\n\s*state\.settings\.config\?\.autoSaveEnabled/);
+  assert.match(source, /frontendSessionSaveKey,\s*\n\s*state\.settings\.config\?\.autoSaveEnabled/);
+  assert.match(source, /frontendReconstruct: frontendState/);
+  assert.match(source, /type: 'FRONTEND_HYDRATE'/);
+  // 重开：只读复核未采用候选；已采用记录仍是唯一事实源；图片元数据可再次按资产回读。
+  assert.match(source, /frontendService\.restoreCandidate\(\{/);
+  assert.match(source, /savedReconstruct\.status !== 'adopted'/);
+  assert.match(source, /request\?\.savedImage/);
   assert.match(source, /候选已采用，但项目保存失败/);
   // 采用：buildAdoptionRecord + previous 一层；写盘失败保留 UI（只 setNotice，不 dispatch 回滚）。
   assert.match(source, /buildAdoptionRecord\(\{/);
@@ -1177,7 +1202,7 @@ test('P6 接线 App：真实 trace/进度经 buildFrontendProcessView 传 ChatSt
   assert.match(source, /FRONTEND_TERMINAL_STATUSES\.has\(frontendState\.status\)/);
   assert.match(source, /setFrontendTiming\(\(prev\) => \{/);
   // 只传给 ChatStream 一个安全视图，且限定「开店资料」阶段（P4 面板同阶段，避免全局串台）。
-  assert.match(source, /process=\{phase === PHASES\.STORE_INFO \? frontendProcessSummary : null\}/);
+  assert.match(source, /process=\{phase === PHASES\.STORE_INFO \|\| phase === PHASES\.FRONTEND_RECONSTRUCT \? frontendProcessSummary : null\}/);
   const chatStreamBlocks = [...source.matchAll(/<ChatStream\b[\s\S]*?>/g)].map((match) => match[0]);
   assert.equal(chatStreamBlocks.length, 1, 'App 只有一处 ChatStream');
   assert.equal([...chatStreamBlocks[0].matchAll(/\bprocess=\{/g)].length, 1, 'ChatStream 只接收一个 process 属性');

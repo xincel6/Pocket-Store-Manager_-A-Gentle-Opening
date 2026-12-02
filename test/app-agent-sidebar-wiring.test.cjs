@@ -258,7 +258,7 @@ test('项目级会话按项目持久化：整片交给 toDocument，消息变化
   const source = readApp();
   assert.match(
     source,
-    /const doc = toDocument\(\s*\{ \.\.\.state, frontendCandidate: adoptionStateSlice\(frontendCandidateRecord\) \}/,
+    /const doc = toDocument\(\s*\{[\s\S]{0,160}frontendCandidate: adoptionStateSlice\(frontendCandidateRecord\),[\s\S]{0,160}frontendReconstruct: frontendState,[\s\S]{0,80}\}/,
     'toDocument 必须收到整片 state（含 agentChat）',
   );
   assert.match(

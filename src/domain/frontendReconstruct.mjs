@@ -667,6 +667,19 @@ export function frontendReducer(state, action) {
   const act = plainObject(action) ? action : {};
 
   switch (act.type) {
+    // ---- 项目恢复：只接受已经过会话快照白名单与主进程复核的完整状态 ----
+    case 'FRONTEND_HYDRATE': {
+      const hydrated = plainObject(act.state) ? act.state : null;
+      if (!hydrated) return sameState(current);
+      return createInitialFrontendReconstructState({
+        ...hydrated,
+        // 这些一律是运行态，重开后从不自动续跑。
+        pendingOp: null,
+        progress: null,
+        cancelRequested: false,
+      });
+    }
+
     // ---- 输入 ----
     case 'FRONTEND_INPUT_SET': {
       // 运行中改输入 = 立刻让在途任务作废（revision 前进），而不是排队第二次请求。
@@ -1404,7 +1417,7 @@ export function buildFrontendReconstructView(state) {
     canCancel: busy,
     canRetry: !busy && !adopted && [FRONTEND_STATUS.FAILED, FRONTEND_STATUS.CANCELLED, FRONTEND_STATUS.REJECTED, FRONTEND_STATUS.NEEDS_INPUT].includes(s.status),
     canReset: !busy,
-    modeNote: '候选只在桌面应用的私有工作区生成；这里不做像素级复刻承诺，也不复制对方的品牌素材。',
+    modeNote: '候选只在桌面应用的私有工作区生成；识别结果和候选随项目保存，重开恢复且不会自动重跑。这里不做像素级复刻承诺，也不复制对方的品牌素材。',
     partialNote: requiresPartialConfirmation
       ? '微信验证未完成：静态门禁已通过，但真实编译/截图没有 PASS。采用这个候选需要你单独确认。'
       : null,

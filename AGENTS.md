@@ -55,6 +55,8 @@ npm run app:assistant:smoke       # 统一会话 UIA 走查（需先 npm run age
   内部只调用 `scripts/wechat-devtools-run.cjs`；不新增任意命令执行入口。
 - 过程卡/报告只展示真实 trace 的工具标签、`runId`/`attempt`/状态/耗时，不展示源码、base64、
   完整 prompt 或密钥；没有真实证据时写 `BLOCKED`/`NOT_RUN`。
+- 参考图重构入口在「页面骨架 → 参考图重构」；`project.json.frontendReconstruct` 只存识别/草稿/
+  候选摘要和证据，不存图片正文。重开项目只回读资产并只读复核候选，**不自动重新识别/构建/验证**。
 
 ## 小程序目录的身份：`miniprogram/` 是只读镜像，不是交付物
 

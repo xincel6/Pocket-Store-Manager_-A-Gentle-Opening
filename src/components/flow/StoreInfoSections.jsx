@@ -11,17 +11,16 @@ const ZONES = [
   {
     id: 'appearance',
     title: '风格与图片素材',
-    description: '选择整体配色，补充环境图片或参考截图；这些素材互不影响识别结果。',
+    description: '选择整体配色并补充门店环境图片；参考图重构已移到「页面骨架」阶段。',
     parts: [
       { id: 'store-style', prop: 'style' },
       { id: 'store-environment', prop: 'environment' },
-      { id: 'store-reference', prop: 'reference' },
     ],
   },
 ];
 
-export default function StoreInfoSections({ basic, dishes, style, environment, reference }) {
-  const content = { basic, dishes, style, environment, reference };
+export default function StoreInfoSections({ basic, dishes, style, environment }) {
+  const content = { basic, dishes, style, environment };
   return (
     <div className="store-info-sections" aria-label="门店资料两分区">
       {ZONES.map((zone, index) => (

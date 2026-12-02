@@ -18,6 +18,10 @@ import { normalizeAgentDraft, validateAgentDraft, buildNextQuestion } from './ag
 import { validatePresentationPatch } from './presentationPatch.mjs';
 import { resolveRecipe } from './recipeCatalog.mjs';
 import { buildScreenRefView } from './screenReference.mjs';
+import {
+  pickFrontendReconstructSession,
+  restoreFrontendReconstructSession,
+} from './frontendReconstructSession.mjs';
 import { utf8ByteLength } from './utf8Bytes.mjs';
 import {
   CHAT_MESSAGE_LIMIT,
@@ -48,6 +52,7 @@ export const KNOWN_TOP_KEYS = Object.freeze([
   'agentDraft',
   'screenRef',
   'frontendCandidate',
+  'frontendReconstruct',
   'agentChat',
   'agentConfirmedSeq',
   'assets',
@@ -1026,6 +1031,8 @@ export function toDocument(state, meta) {  const input = isPlainObject(state) ? 
     agentDraft,
     screenRef: pickScreenRef(input.screenRef),
     frontendCandidate: pickFrontendCandidate(input.frontendCandidate),
+    // 参考图重构：只落可复盘的白名单字段；图片正文、绝对路径、原始模型响应不进项目文件。
+    frontendReconstruct: pickFrontendReconstructSession(input.frontendReconstruct),
     // 加法：项目级 Agent 会话只落「可读消息」；运行态与会话切片的其余字段不落盘。
     agentChat: pickAgentChat(input.agentChat),
     agentConfirmedSeq: agent.status === 'confirmed' ? integerOrNull(agent.confirmedAtSeq) : null,
@@ -1187,6 +1194,11 @@ export function fromDocument(doc, options = {}) {
     ),
     frontendCandidate,
     frontendCandidateNotice,
+    // 参考图重构的稳定状态；候选文件是否仍可用由 App 在桌面端另行复核后合并。
+    frontendReconstruct: restoreFrontendReconstructSession(
+      source.frontendReconstruct
+        ?? (isPlainObject(source.unmappedFields) ? source.unmappedFields.frontendReconstruct : undefined),
+    ),
     deploy,
     assets: { images: pickImages(source.assets?.images) },
     project: {

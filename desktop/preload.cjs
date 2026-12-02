@@ -186,6 +186,7 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
   analyzeFrontend: (payload) => ipcRenderer.invoke('frontend:analyze', payload),
   buildCandidate: (payload) => ipcRenderer.invoke('frontend:build-candidate', payload),
   validateCandidate: (payload) => ipcRenderer.invoke('frontend:validate-candidate', payload),
+  restoreCandidate: (payload) => ipcRenderer.invoke('frontend:restore-candidate', payload),
   verifyCandidate: (payload) => ipcRenderer.invoke('frontend:verify-candidate', payload),
   adoptCandidate: (payload) => ipcRenderer.invoke('frontend:adopt-candidate', payload),
   discardCandidate: (payload) => ipcRenderer.invoke('frontend:discard-candidate', payload),

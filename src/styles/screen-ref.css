@@ -435,3 +435,60 @@
   outline-offset: 3px;
   background: #fff7f1;
 }
+
+/* 页面骨架 → 参考图重构：独立工作区，不再挂在门店资料底部。 */
+.frontend-reconstruct-stage {
+  display: grid;
+  gap: 18px;
+}
+
+.frontend-reconstruct-stage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fffefa 0%, #f7f4ec 100%);
+}
+
+.frontend-reconstruct-stage-copy {
+  display: grid;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.frontend-reconstruct-stage-copy h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.frontend-reconstruct-stage-copy p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.frontend-reconstruct-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.frontend-reconstruct-stage-body {
+  display: grid;
+  gap: 18px;
+}
+
+@media (max-width: 980px) {
+  .frontend-reconstruct-stage-head {
+    flex-direction: column;
+  }
+}

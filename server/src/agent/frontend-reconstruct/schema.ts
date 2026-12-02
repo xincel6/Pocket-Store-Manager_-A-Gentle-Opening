@@ -16,11 +16,19 @@ import {
   FRONTEND_DRAFT_NODE_TYPES,
   FRONTEND_FACTS_VERSION,
   FRONTEND_LAYOUT_KINDS,
+  FRONTEND_LAYOUT_WRAP_MODES,
   FRONTEND_LIMITS,
   FRONTEND_PACK_DRAFT_SCHEMA_VERSION,
   FRONTEND_RECONSTRUCT_CONTRACT_VERSION,
   FRONTEND_REGION_TYPES,
   FRONTEND_RESPONSE_STATUSES,
+  FRONTEND_SHADOW_STYLES,
+  FRONTEND_BORDER_WIDTHS,
+  FRONTEND_ALIGN_SELF_VALUES,
+  FRONTEND_OVERFLOW_VALUES,
+  FRONTEND_TEXT_ALIGN_VALUES,
+  FRONTEND_LINE_HEIGHT_STEPS,
+  FRONTEND_LETTER_SPACING_STEPS,
   FRONTEND_SIZE_KEYS,
   FRONTEND_SIZE_STEPS,
   FRONTEND_STATES,
@@ -1365,6 +1373,21 @@ function parseLayoutStyle(
       code,
     );
   }
+  if (style.wrap !== undefined) {
+    out.wrap = assertEnum(style.wrap, FRONTEND_LAYOUT_WRAP_MODES, `${path}.wrap`, code);
+  }
+  if (style.shadow !== undefined) {
+    out.shadow = assertEnum(style.shadow, FRONTEND_SHADOW_STYLES, `${path}.shadow`, code);
+  }
+  if (style.borderWidth !== undefined) {
+    out.borderWidth = assertEnum(style.borderWidth, FRONTEND_BORDER_WIDTHS, `${path}.borderWidth`, code);
+  }
+  if (style.alignSelf !== undefined) {
+    out.alignSelf = assertEnum(style.alignSelf, FRONTEND_ALIGN_SELF_VALUES, `${path}.alignSelf`, code);
+  }
+  if (style.overflow !== undefined) {
+    out.overflow = assertEnum(style.overflow, FRONTEND_OVERFLOW_VALUES, `${path}.overflow`, code);
+  }
   return out;
 }
 
@@ -1395,6 +1418,15 @@ function parseTextStyle(
       `${path}.colorToken`,
       code,
     );
+  }
+  if (style.align !== undefined) {
+    out.align = assertEnum(style.align, FRONTEND_TEXT_ALIGN_VALUES, `${path}.align`, code);
+  }
+  if (style.lineHeight !== undefined) {
+    out.lineHeight = assertEnum(style.lineHeight, FRONTEND_LINE_HEIGHT_STEPS, `${path}.lineHeight`, code);
+  }
+  if (style.letterSpacing !== undefined) {
+    out.letterSpacing = assertEnum(style.letterSpacing, FRONTEND_LETTER_SPACING_STEPS, `${path}.letterSpacing`, code);
   }
   return out;
 }

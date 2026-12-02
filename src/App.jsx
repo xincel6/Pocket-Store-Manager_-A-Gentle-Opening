@@ -12,6 +12,7 @@ import {
   DEPLOY_STATUS,
 } from './state/constants.mjs';
 import { buildPlanFromSession, buildExportPlanFromSession } from './composition/planFromSession.mjs';
+import { applyFrontendVisualToPlan } from './domain/frontendVisualPlan.mjs';
 import { buildExportReview } from './domain/exportReview.mjs';
 import { buildSignatureParts, describeSignatureDrift } from './domain/planSignature.mjs';
 import { buildSessionPreviewViewModels } from './composition/previewViewModel.mjs';
@@ -67,6 +68,10 @@ import {
   evaluateProjectSwitch,
   isExplicitDiscard,
 } from './domain/saveSwitchGuard.mjs';
+import {
+  pickFrontendReconstructSession,
+  restoreFrontendReconstructSession,
+} from './domain/frontendReconstructSession.mjs';
 import { buildProposalApplyPlan } from './domain/appAssistantProposal.mjs';
 import { requestAppAssistant } from './services/appAssistant/appAssistantService.js';
 import { executeAppAssistantActions, selectUnexecutedActions, APP_ASSISTANT_ACTION_HANDLERS } from './services/appAssistant/actionExecutor.js';
@@ -162,6 +167,7 @@ import WorkspacePanel from './components/agent/workspace/WorkspacePanel.jsx';
 import VisionImageUploader from './components/agent/VisionImageUploader.jsx';
 import ScreenReferencePanel from './components/screenRef/ScreenReferencePanel.jsx';
 import FrontendCandidatePanel from './components/screenRef/FrontendCandidatePanel.jsx';
+import FrontendReconstructStage from './components/screenRef/FrontendReconstructStage.jsx';
 import {
   createScreenConsent,
   describeScreenSendNotice,
@@ -735,6 +741,8 @@ export default function App() {
   const agentChatBusy = useRef(false);
   // P3：识别请求的并发门禁，避免同一时刻发两次识别。
   const screenRefBusy = useRef(false);
+  // 项目恢复是异步的：切项目/新建项目后，旧项目的迟到恢复结果必须丢弃。
+  const frontendHydrationSeq = useRef(0);
   // 侧栏自动编排遇到发图确认时保留同一次 run，确认后继续，不重复写回资料。
   const frontendAutomationPending = useRef(null);
   const [candidateDialogProject, setCandidateDialogProject] = useState(null);
@@ -796,6 +804,27 @@ export default function App() {
   const previewViewModels = useMemo(() => buildSessionPreviewViewModels(state), [state]);
   // P4：候选前端视图模型只在 domain 里算，组件与 App 都不重复判断门槛。
   const frontendView = useMemo(() => buildFrontendReconstructView(frontendState), [frontendState]);
+  // 自动保存只看稳定会话字段，不因 progress 每 250ms 变化而反复写 project.json。
+  const frontendSessionDoc = useMemo(
+    () => pickFrontendReconstructSession(frontendState),
+    [
+      frontendState.status,
+      frontendState.runId,
+      frontendState.revision,
+      frontendState.request,
+      frontendState.analysis,
+      frontendState.candidate,
+      frontendState.staticVerification,
+      frontendState.runtimeVerification,
+      frontendState.adoption,
+      frontendState.history,
+      frontendState.discardedAt,
+    ],
+  );
+  const frontendSessionSaveKey = useMemo(
+    () => JSON.stringify(frontendSessionDoc),
+    [frontendSessionDoc],
+  );
   // P6：候选前端的真实过程视图（工具标签/runId/attempt/状态/耗时）。
   // 只有真实 trace（模型调用或工具调用）或主进程真实进度时才生成；没有证据返回 null，
   // ChatStream 的 ProcessSummary 也只在有 title 时渲染——绝不用固定假步骤冒充运行。
@@ -1141,7 +1170,11 @@ export default function App() {
       return undefined;
     }
     const doc = toDocument(
-      { ...state, frontendCandidate: adoptionStateSlice(frontendCandidateRecord) },
+      {
+        ...state,
+        frontendCandidate: adoptionStateSlice(frontendCandidateRecord),
+        frontendReconstruct: frontendState,
+      },
       {
         projectId,
         createdAt: state.project.createdAt,
@@ -1198,6 +1231,7 @@ export default function App() {
     // 消息变化（发起一轮、成功/失败各一条）就会触发一次保存，重开项目后历史还能回来。
     state.agentChat?.messages,
     frontendCandidateRecord,
+    frontendSessionSaveKey,
     state.settings.config?.autoSaveEnabled,
     state.settings.config?.autoSaveDebounceMs,
   ]);
@@ -1491,6 +1525,8 @@ export default function App() {
 
   const handleProjectOpen = async (projectId) => {
     const service = projectServiceRef.current;
+    // 切项目时立刻让旧项目还在途的图片/候选恢复失效。
+    const hydrationToken = ++frontendHydrationSeq.current;
     if (state.project.activeId && state.project.activeId !== projectId) {
       // C0-B：切换前必须先确认上一项目的改动真的落了盘。
       // 以前这里 `await service.flush()` 的结果被直接丢掉，存不上也照样切走，
@@ -1573,6 +1609,9 @@ export default function App() {
     // 切换项目时清空上一项目的候选构建状态，避免旧候选串到新项目。
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: false });
     setFrontendLocalError(null);
+    setScreenRefError(null);
+    setScreenRefPersisted(false);
+    setScreenRefImageStatus('idle');
     const candidateNotice = adoptionNotice(openedCandidate) || hydrated.frontendCandidateNotice;
     if (candidateNotice) setNotice(candidateNotice);
     const presentationNotice = hydrated.presentationRestore;
@@ -1583,23 +1622,65 @@ export default function App() {
       setNotice('项目文件已损坏且没有可用备份，已以空白项目打开；损坏文件保留在项目目录内。');
     }
 
-    const screenRefImage = hydrated.screenRef?.image;
+    // 参考图只从项目资产回读一次：screenRef 是老字段，frontendReconstruct 是新会话快照。
+    const screenRefImage = hydrated.screenRef?.image
+      || hydrated.frontendReconstruct?.request?.savedImage
+      || hydrated.frontendReconstruct?.request?.image;
+    let hydratedReferenceImage = null;
     if (screenRefImage?.assetId && service.mode === 'desktop') {
       try {
         const asset = await service.readAsset(projectId, screenRefImage.assetId, 1280);
         const dataUrl = asset?.status === 'ok' ? asset.asset?.dataUrl || '' : '';
-        const image = await createReferenceImageFromDataUrl(
-          dataUrl,
-          screenRefImage.name || '参考截图',
-          screenRefImage.assetId,
-        );
-        if (hydrationSequence !== pickSequence.current) return;
-        dispatch({ type: 'SCREEN_REF_IMAGE_HYDRATE', image });
-        setScreenRefPersisted(true);
+        if (dataUrl) {
+          hydratedReferenceImage = await createReferenceImageFromDataUrl(
+            dataUrl,
+            screenRefImage.name || '参考截图',
+            screenRefImage.assetId,
+          );
+          if (hydrationSequence !== pickSequence.current) return;
+          dispatch({ type: 'SCREEN_REF_IMAGE_HYDRATE', image: hydratedReferenceImage });
+          setScreenRefPersisted(true);
+        } else {
+          setScreenRefError('已保存的参考截图读取失败，请换一张后重新识别。');
+        }
       } catch (error) {
         if (hydrationSequence !== pickSequence.current) return;
         setScreenRefError('已保存的参考截图读取失败，请换一张后重新识别。');
       }
+    }
+    if (hydrationToken !== frontendHydrationSeq.current) return;
+
+    // 未采用候选必须由主进程只读复核：身份、overlay、dry-run、运行时证据都对得上才恢复。
+    const savedReconstruct = hydrated.frontendReconstruct;
+    let candidateCheck;
+    if (savedReconstruct?.candidate
+      && savedReconstruct.status !== 'adopted'
+      && Number.isInteger(savedReconstruct.candidate.attempt)) {
+      if (service.mode === 'desktop') {
+        const checked = await frontendService.restoreCandidate({
+          projectId,
+          runId: savedReconstruct.runId,
+          attempt: savedReconstruct.candidate.attempt,
+        });
+        if (hydrationToken !== frontendHydrationSeq.current) return;
+        candidateCheck = checked.ok
+          ? checked
+          : { ok: false, code: checked.code, message: checked.message };
+      } else {
+        candidateCheck = {
+          ok: false,
+          code: 'DESKTOP_REQUIRED',
+          message: '浏览器模式无法复核候选文件，请用桌面应用打开这个项目。',
+        };
+      }
+    }
+    const restoredFrontend = restoreFrontendReconstructSession(savedReconstruct, {
+      image: hydratedReferenceImage,
+      ...(candidateCheck ? { candidateCheck } : {}),
+    });
+    frontendDispatch({ type: 'FRONTEND_HYDRATE', state: restoredFrontend });
+    if (restoredFrontend.notice) {
+      setNotice((current) => current || restoredFrontend.notice);
     }
 
     const posterAssetId = result.doc && result.doc.visual && result.doc.visual.imageAssetId;
@@ -1615,6 +1696,7 @@ export default function App() {
   };
 
   const handleProjectCreate = async () => {
+    frontendHydrationSeq.current += 1;
     const service = projectServiceRef.current;
     if (state.project.activeId) {
       // C0-B：新建项目同样会离开当前项目，别把没存上的改动顺手扔掉。
@@ -1660,6 +1742,8 @@ export default function App() {
     setCandidateDialogProject(null);
     setFrontendCandidateRecord(null);
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: false });
+    setScreenRefPersisted(false);
+    setScreenRefImageStatus('idle');
     return true;
   };
 
@@ -3142,13 +3226,28 @@ export default function App() {
     setNotice('已撤销本轮修改，门店资料已回到这一轮应用前的值。');
   };
 
-  // Opening a preview must not change the saved editing phase.
+  /**
+   * 侧栏打开候选：门店资料阶段进入「页面骨架 → 参考图重构」；
+   * 其他阶段保持当前编辑相位，只打开候选弹窗，避免打开预览时静默切走用户。
+   */
   const handleAgentChatOpenCandidates = () => {
-    if (phase !== PHASES.STORE_INFO) {
+    if (phase !== PHASES.STORE_INFO && phase !== PHASES.FRONTEND_RECONSTRUCT) {
       setCandidateDialogProject(frontendLive.current.projectId);
       return;
     }
-    document.getElementById('frontend-reconstruct-panel')?.scrollIntoView?.({ block: 'center' });
+    if (phase === PHASES.STORE_INFO) {
+      dispatch({ type: 'PHASE_GOTO', phase: PHASES.FRONTEND_RECONSTRUCT });
+    }
+    if (typeof document === 'undefined') return;
+    setTimeout(() => {
+      const node = document.getElementById('frontend-reconstruct-panel');
+      if (!node) {
+        setNotice('已进入「参考图重构」阶段，请在参考图区域查看候选进度。');
+        return;
+      }
+      if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'center' });
+      setNotice('已定位到「参考图重构」候选面板。');
+    }, 0);
   };
 
   // ---- P3：参考截图 → 识别 → 确认 → 候选模板 ----
@@ -3175,13 +3274,57 @@ export default function App() {
     return createReferenceImage(file, assetId);
   };
 
-  const commitScreenRefImage = async (image) => {
+  /**
+   * 所有入口（文件选择、拖拽、侧栏 Agent）都走这里落一次项目资产。
+   * 老资产不在这里删除：它可能仍被已采用候选或历史候选引用；只有用户显式
+   * 「移除参考图」时才走 handleScreenRefReset。
+   */
+  const persistScreenRefImage = async (image) => {
+    if (!image) return image;
+    const service = projectServiceRef.current;
+    const projectId = state.project.activeId;
+    if (service.mode !== 'desktop' || !projectId) return image;
+    if (image.assetId) {
+      setScreenRefPersisted(true);
+      return image;
+    }
+    const attached = await service.attachImageData(projectId, [{
+      name: image.name || '参考截图',
+      mime: image.mediaType,
+      dataBase64: image.dataBase64,
+    }]);
+    if (attached.status !== 'ok') throw new Error(attached.message || '保存参考截图失败，请重试。');
+    const asset = Array.isArray(attached.assets) ? attached.assets[0] : null;
+    if (!asset || !asset.assetId) throw new Error('保存参考截图失败，请重试。');
+    let previewUrl = image.previewUrl;
+    try {
+      const read = await service.readAsset(projectId, asset.assetId, 1280);
+      if (read?.status === 'ok' && read.asset?.dataUrl) previewUrl = read.asset.dataUrl;
+    } catch (error) {
+      // 预览读取失败不阻断落盘；请求仍用本次内存里的 base64。
+    }
+    setScreenRefPersisted(true);
+    return {
+      ...image,
+      assetId: asset.assetId,
+      name: asset.originalName || image.name,
+      mediaType: asset.mimeType || image.mediaType,
+      bytes: Number.isInteger(asset.bytes) ? asset.bytes : image.bytes,
+      previewUrl,
+    };
+  };
+
+  const commitScreenRefImage = async (image, options = {}) => {
     if (referenceBeforePreview.current?.projectId !== state.project.activeId) {
       referenceBeforePreview.current = { projectId: state.project.activeId, screenRef: state.screenRef };
     }
     setScreenRefImageStatus(state.screenRef.image ? 'replaced' : 'idle');
     setScreenRefPersisted(false);
     dispatch({ type: 'SCREEN_REF_IMAGE_SET', image });
+    // 参考图变化后，旧的识别/候选不再对应当前图片；清掉但保留输入文字。
+    if (options.syncFrontend !== false) {
+      frontendDispatch({ type: 'FRONTEND_INPUT_SET', image });
+    }
   };
 
   const handleScreenRefPick = openFileInput => openFileInput?.();
@@ -3194,7 +3337,8 @@ export default function App() {
     setScreenRefError(null);
     try {
       const image = await createReferenceImage(file);
-      if (current()) await commitScreenRefImage(image);
+      const persisted = await persistScreenRefImage(image);
+      if (current()) await commitScreenRefImage(persisted);
     } catch (error) {
       if (current()) setScreenRefError(error?.message || '读取或压缩截图失败，请重新选择。');
     }
@@ -3413,10 +3557,10 @@ export default function App() {
     setScreenConsentNotice('已取消：这张截图没有发出去，当前项目和模板都没有变化。');
   };
 
-  async function prepareFrontendCandidateContext({ projectState, projectId, runId }) {
+  async function prepareFrontendCandidateContext({ projectState, projectId, runId, visual }) {
     let plan = null;
     try {
-      plan = buildPlanFromSession(projectState).plan;
+      plan = applyFrontendVisualToPlan(buildPlanFromSession(projectState).plan, visual);
     } catch (error) {
       return { ok: false, code: 'FRONTEND_PLAN_INVALID', message: error?.message || '当前项目 Plan 无法用于候选构建。' };
     }
@@ -3441,10 +3585,10 @@ export default function App() {
     };
   }
 
-  async function runFrontendBuildPipeline({ projectState, projectId, runId, revision, draft, verify = false }) {
+  async function runFrontendBuildPipeline({ projectState, projectId, runId, revision, draft, verify = false, visual = null }) {
     if (!currentRun(projectId, runId, revision)) return;
     frontendDispatch({ type: 'FRONTEND_BUILD_REQUEST' });
-    const context = await prepareFrontendCandidateContext({ projectState, projectId, runId });
+    const context = await prepareFrontendCandidateContext({ projectState, projectId, runId, visual });
     if (!currentRun(projectId, runId, revision)) return;
     if (!context.ok) {
       frontendDispatch({
@@ -3522,6 +3666,7 @@ export default function App() {
       runId: frontendState.runId,
       revision: frontendState.revision,
       draft,
+      visual: frontendState.analysis ? frontendState.analysis.visual : null,
     });
   };
 
@@ -3572,6 +3717,7 @@ export default function App() {
       runId,
       revision,
       draft: analyzed.response.draft,
+      visual: analyzed.response.requirement ? analyzed.response.requirement.visual : null,
       verify: true,
     });
     if (currentRun(projectId, runId, revision) && completed?.ok && completed?.status === 'PASS') {
@@ -3591,6 +3737,19 @@ export default function App() {
       return null;
     }
 
+    let persistedImage = image;
+    if (image) {
+      try {
+        persistedImage = await persistScreenRefImage(image);
+      } catch (error) {
+        setAgentChatImageError({
+          code: 'SCREEN_REF_PERSIST_FAILED',
+          message: error?.message || '参考截图未能保存到项目，已停止自动候选。',
+        });
+        return null;
+      }
+    }
+
     const runId = createFrontendRunId();
     const revision = frontendState.revision + 1;
     const targetPages = frontendState.request.targetPages;
@@ -3600,12 +3759,12 @@ export default function App() {
     frontendDispatch({
       type: 'FRONTEND_AUTO_REQUEST',
       runId,
-      image,
+      image: persistedImage,
       utterance: text,
       targetPages,
       baseTemplate,
     });
-    await commitScreenRefImage(image);
+    await commitScreenRefImage(persistedImage, { syncFrontend: false });
     if (frontendScope.current !== runId || projectId !== frontendLive.current.projectId) return;
     handleAgentChatOpenCandidates();
 
@@ -4977,6 +5136,30 @@ export default function App() {
     />
   );
 
+  /** 「页面骨架 → 参考图重构」的完整链路：上传、旧识别兼容区、候选操作都复用原组件。 */
+  function renderReferenceReconstructPanel() {
+    return (
+      <ScreenReferencePanel
+        view={state.screenRef.view}
+        busy={state.screenRef.status === 'recognizing'}
+        localError={screenRefError}
+        persisted={screenRefPersisted}
+        frontendPanel={frontendCandidatePanel}
+        frontendView={frontendView}
+        imageStatus={screenRefImageStatus}
+        onPick={handleScreenRefPick}
+        onPickFile={handleScreenRefFile}
+        onRecognize={handleScreenRefRecognize}
+        onConfirm={handleScreenRefConfirm}
+        onCreateCandidate={handleScreenRefCreateCandidate}
+        onAdopt={handleScreenRefAdopt}
+        onDiscard={handleScreenRefDiscard}
+        onRetry={handleScreenRefRetry}
+        onReset={handleScreenRefReset}
+      />
+    );
+  }
+
   function renderStage() {
     switch (phase) {
       case PHASES.FEATURES:
@@ -5031,8 +5214,21 @@ export default function App() {
               onPrepareProject={handlePreparePreviewProject}
               statusById={templateStatus.byId}
               statusHint={templateStatus.hint}
+              onOpenReferenceReconstruct={() => dispatch({
+                type: 'PHASE_GOTO',
+                phase: PHASES.FRONTEND_RECONSTRUCT,
+              })}
             />
           </>
+        );
+      case PHASES.FRONTEND_RECONSTRUCT:
+        return (
+          <FrontendReconstructStage
+            onBack={() => dispatch({ type: 'PHASE_GOTO', phase: PHASES.TEMPLATE_PICK })}
+            backDisabled={state.build.status === 'building'}
+          >
+            {renderReferenceReconstructPanel()}
+          </FrontendReconstructStage>
         );
       case PHASES.STORE_INFO: {
         const agent = state.agent;
@@ -5148,26 +5344,6 @@ export default function App() {
             onAnalyzeImage={handleAnalyzeStoreImage}
           />
         );
-        const referenceSection = (
-          <ScreenReferencePanel
-            view={state.screenRef.view}
-            busy={state.screenRef.status === 'recognizing'}
-            localError={screenRefError}
-            persisted={screenRefPersisted}
-            frontendPanel={frontendCandidatePanel}
-            frontendView={frontendView}
-            imageStatus={screenRefImageStatus}
-            onPick={handleScreenRefPick}
-            onPickFile={handleScreenRefFile}
-            onRecognize={handleScreenRefRecognize}
-            onConfirm={handleScreenRefConfirm}
-            onCreateCandidate={handleScreenRefCreateCandidate}
-            onAdopt={handleScreenRefAdopt}
-            onDiscard={handleScreenRefDiscard}
-            onRetry={handleScreenRefRetry}
-            onReset={handleScreenRefReset}
-          />
-        );
         return (
           <>
             {confirmed ? (
@@ -5205,7 +5381,6 @@ export default function App() {
               dishes={dishesSection}
               style={styleSection}
               environment={environmentSection}
-              reference={referenceSection}
             />
             {confirmed ? (
               <div className="store-step-foot">
@@ -5370,10 +5545,20 @@ case PHASES.DEPLOY: {
     frontend: frontendView,
     deploy: state.deploy,
   });
+  // 候选面板搬到独立相位后，跳转前只切换「显示哪个阶段」，不触发任何确认/生成动作。
+  const ensureReferenceReconstructPhase = () => {
+    if (state.phase === PHASES.FRONTEND_RECONSTRUCT) return;
+    dispatch({ type: 'PHASE_GOTO', phase: PHASES.FRONTEND_RECONSTRUCT });
+  };
   // 跳转只做「滚到控件 + 聚焦 + 高亮一下」，绝不代替用户点确认/应用/生成/导出。
   // `behavior: 'instant'` 是必须的：主流区 `.chat-stream` 设了 `scroll-behavior: smooth`，
   // 平滑滚动会被聊天流的自动滚到底打断，等于点了没反应。
   const jumpToControl = (jumpId) => {
+    if (jumpId === 'frontend-candidates' && state.phase !== PHASES.FRONTEND_RECONSTRUCT) {
+      ensureReferenceReconstructPhase();
+      window.setTimeout(() => jumpToControl(jumpId), 0);
+      return;
+    }
     const node = document.querySelector(`[data-jump-id="${jumpId}"]`);
     if (!node) {
       const fallback = document.querySelector(jumpId === 'template-apply' ? '.template-gallery' : '.workspace-actions');
@@ -5628,7 +5813,7 @@ case PHASES.DEPLOY: {
                     revealAll={conversationMessages.revealAll}
                     // P6：候选前端流程的过程卡（安全视图）。只在「开店资料」阶段、且有真实
                     // trace/进度时传入；null 时 ChatStream 不渲染任何过程区块，避免假进度。
-                    process={phase === PHASES.STORE_INFO ? frontendProcessSummary : null}
+                    process={phase === PHASES.STORE_INFO || phase === PHASES.FRONTEND_RECONSTRUCT ? frontendProcessSummary : null}
                   >
                     {phase !== PHASES.BUILDING ? (
                       <>

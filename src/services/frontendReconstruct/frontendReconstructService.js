@@ -260,6 +260,23 @@ export function createFrontendReconstructService(options = {}) {
     return fromIpc(result, 'FRONTEND_VERIFICATION_MISSING');
   }
 
+  /** 重开项目时只读复核一个未采用候选；不构建、不验证、不写任何记录。 */
+  async function restoreCandidate(input = {}) {
+    const api = requireMethod('restoreCandidate');
+    if (!api) return missingApi();
+    let result;
+    try {
+      result = await api.restoreCandidate({
+        projectId: cleanString(input.projectId, 80),
+        runId: cleanString(input.runId, 80),
+        attempt: Number.isInteger(input.attempt) ? input.attempt : null,
+      });
+    } catch (error) {
+      return failure('FRONTEND_VERIFICATION_MISSING', describeFrontendError('FRONTEND_VERIFICATION_MISSING'));
+    }
+    return fromIpc(result, 'FRONTEND_VERIFICATION_MISSING');
+  }
+
   async function verifyCandidate(input = {}) {
     const api = requireMethod('verifyCandidate');
     if (!api) return missingApi();
@@ -351,6 +368,7 @@ export function createFrontendReconstructService(options = {}) {
     analyze,
     buildCandidate,
     validateCandidate,
+    restoreCandidate,
     verifyCandidate,
     adoptCandidate,
     discardCandidate,

@@ -56,6 +56,16 @@ const THEME_CSS_VARS = Object.freeze({
 const SPACE_SCALE = Object.freeze({ none: 0, xs: 8, sm: 12, md: 16, lg: 24, xl: 32 });
 const RADIUS_SCALE = Object.freeze({ none: 0, sm: 8, md: 16, lg: 24, full: 999 });
 const FONT_SIZE_SCALE = Object.freeze({ sm: 24, md: 28, lg: 36 });
+const SHADOW_CSS = Object.freeze({
+  none: 'none',
+  soft: '0 8rpx 24rpx rgba(31, 26, 20, 0.08)',
+  card: '0 4rpx 16rpx rgba(31, 26, 20, 0.10)',
+  float: '0 16rpx 40rpx rgba(31, 26, 20, 0.16)',
+});
+const BORDER_WIDTH_CSS = Object.freeze({ none: '0', hairline: '1rpx', strong: '2rpx' });
+const TEXT_ALIGN_CSS = Object.freeze({ left: 'left', center: 'center', right: 'right' });
+const LINE_HEIGHT_CSS = Object.freeze({ tight: '1.2', normal: '1.5', loose: '1.8' });
+const LETTER_SPACING_CSS = Object.freeze({ none: '0rpx', tight: '0.5rpx', wide: '2rpx' });
 
 /**
  * P1 规范 `cart.*` → Base 页面真实访问器（menu 控制器 data 字段 `cartSummary`）。
@@ -159,7 +169,20 @@ function containerDeclarations(style) {
   }
   if (style && style.minHeight !== undefined) declarations.push(['min-height', style.minHeight + 'rpx']);
   if (style && style.backgroundColorToken) declarations.push(['background', tokenVar(style.backgroundColorToken)]);
-  if (style && style.borderColorToken) declarations.push(['border', '1rpx solid ' + tokenVar(style.borderColorToken)]);
+  if (style && style.shadow && style.shadow !== 'none') declarations.push(['box-shadow', SHADOW_CSS[style.shadow]]);
+  if (style && style.borderWidth !== undefined) {
+    if (style.borderWidth !== 'none') {
+      const color = style.borderColorToken ? tokenVar(style.borderColorToken) : 'var(--color-border, #E6DED2)';
+      declarations.push(['border', BORDER_WIDTH_CSS[style.borderWidth] + ' solid ' + color]);
+    }
+  } else if (style && style.borderColorToken) {
+    declarations.push(['border', '1rpx solid ' + tokenVar(style.borderColorToken)]);
+  }
+  if (style && style.wrap) declarations.push(['flex-wrap', style.wrap === 'wrap' ? 'wrap' : 'nowrap']);
+  if (style && style.alignSelf && style.alignSelf !== 'auto') {
+    declarations.push(['align-self', ALIGN_VALUES[style.alignSelf]]);
+  }
+  if (style && style.overflow) declarations.push(['overflow', style.overflow === 'hidden' ? 'hidden' : 'visible']);
   return declarations;
 }
 
@@ -168,6 +191,9 @@ function textDeclarations(style, base) {
   if (style && style.size) declarations.push(['font-size', FONT_SIZE_SCALE[style.size] + 'rpx']);
   if (style && style.weight) declarations.push(['font-weight', String(style.weight)]);
   if (style && style.colorToken) declarations.push(['color', tokenVar(style.colorToken)]);
+  if (style && style.align) declarations.push(['text-align', TEXT_ALIGN_CSS[style.align]]);
+  if (style && style.lineHeight) declarations.push(['line-height', LINE_HEIGHT_CSS[style.lineHeight]]);
+  if (style && style.letterSpacing) declarations.push(['letter-spacing', LETTER_SPACING_CSS[style.letterSpacing]]);
   return declarations;
 }
 

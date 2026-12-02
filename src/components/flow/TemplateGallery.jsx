@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Image as ImageIcon } from 'lucide-react';
 import SatisfactionPrompt from './SatisfactionPrompt.jsx';
 import TemplateRevisePanel from './TemplateRevisePanel.jsx';
 import MiniProgramPreview from '../preview/MiniProgramPreview.jsx';
@@ -43,6 +43,7 @@ export default function TemplateGallery({
   // P2：每张卡的状态（当前使用 / 候选模板 / 已采用 / 已放弃），由 App 用领域函数算好传进来。
   statusById = {},
   statusHint = null,
+  onOpenReferenceReconstruct = null,
 }) {
   const list = Array.isArray(candidates) ? candidates : [];
   // B5 规则 3：点卡片只「预览」，只有点「就用这套」才改变当前使用，
@@ -78,7 +79,19 @@ export default function TemplateGallery({
           <p className="template-structure-hint">{coverage.text}</p>
           {statusHint ? <p className="template-intro-hint">{statusHint}</p> : null}
         </div>
-
+        {typeof onOpenReferenceReconstruct === 'function' ? (
+          <div className="template-intro-actions">
+            <button
+              type="button"
+              id="template-open-reconstruct"
+              className="template-reconstruct-entry"
+              onClick={onOpenReferenceReconstruct}
+            >
+              <ImageIcon size={15} aria-hidden="true" />
+              按参考图重构
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="template-grid">

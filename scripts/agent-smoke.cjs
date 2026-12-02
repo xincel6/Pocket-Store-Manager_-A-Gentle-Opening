@@ -26,16 +26,14 @@ const {
 
 const WORKBENCH_TEXTS = ['我的项目', '新建项目：创建空白门店项目', '搜索项目'];
 const SETTINGS_TEXTS = ['模型与 API', '返回项目', '重新自检', '保存设置'];
-// P4：候选前端主链只在「开店资料」阶段出现；控件必须有唯一可读名称（UIA name）。
+// 2026-11-20：参考图重构搬到「页面骨架」阶段；控件必须有唯一可读名称（UIA name）。
 const FRONTEND_PANEL_TEXTS = [
-  '门店经营资料',
-  '风格与图片素材',
-  '识别菜品并回写',
-  '添加环境图片',
+  '参考图重构工作区',
   '上传截图',
   '识别并生成候选方案',
   '补充要求',
-  '目标页面：首页',
+  '目标页（首页或菜单页）',
+  '返回模板库匹配',
 ];
 const TIMING = [];
 
@@ -110,11 +108,49 @@ function waitForFrontendPanel(windowId, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let last = snapshot({ windowId });
   while (Date.now() < deadline) {
-    if (hasText(last, '识别并生成候选方案')) return last;
+    if (FRONTEND_PANEL_TEXTS.every((text) => hasText(last, text))) return last;
     sleep(400);
     last = snapshot({ windowId });
   }
-  return hasText(last, '识别并生成候选方案') ? last : null;
+  return FRONTEND_PANEL_TEXTS.every((text) => hasText(last, text)) ? last : null;
+}
+
+function isReferenceStageReady(snap) {
+  return FRONTEND_PANEL_TEXTS.every((text) => hasText(snap, text));
+}
+
+function findNodeName(snap, predicate) {
+  return snap.nodes.find((node) => node.name && predicate(node.name)) || null;
+}
+
+/**
+ * 进入「页面骨架 → 参考图重构」。
+ * 先看当前页有没有入口；没有就点侧边栏「页面骨架」步骤（仅当可访问），再点入口。
+ */
+function openReferenceReconstruct(win, timeoutMs) {
+  let snap = snapshot({ windowId: win.id });
+  if (isReferenceStageReady(snap)) return { snap, reason: '' };
+  const clickEntry = () => {
+    const entry = findNodeName(snap, (name) => name === '按参考图重构');
+    if (!entry) return false;
+    clickByQuery(win.id, entry.ref);
+    return true;
+  };
+  if (!clickEntry()) {
+    const stage = findNodeName(snap, (name) => name.startsWith('第 ')
+      && name.includes('页面骨架')
+      && name.includes('：'));
+    if (!stage) return { snap, reason: '当前项目还没有可访问的「页面骨架」步骤（前置步骤未完成）' };
+    clickByQuery(win.id, stage.ref);
+    sleep(900);
+    snap = snapshot({ windowId: win.id });
+    if (isReferenceStageReady(snap)) return { snap, reason: '' };
+    if (!clickEntry()) {
+      return { snap, reason: '「页面骨架」里没有「按参考图重构」入口（可能还在生成中或该步骤不可访问）' };
+    }
+  }
+  snap = waitForFrontendPanel(win.id, Math.min(timeoutMs, 8000)) || snapshot({ windowId: win.id });
+  return { snap, reason: isReferenceStageReady(snap) ? '' : '已点击入口但参考图重构工作区没有出现' };
 }
 
 /**
@@ -131,16 +167,16 @@ function pickUniqueProjectCard(snap) {
 }
 
 /**
- * P4 UIA 断言：候选前端主链的控件必须能被无障碍树读到。
+ * UIA 断言：参考图重构工作区的控件必须能被无障碍树读到。
  *
- * 该面板挂在「开店资料」阶段。工作台里如果有项目卡片，就打开第一个项目再看；
- * 看完（或不在该阶段）用侧边栏「我的项目：打开工作台」退回，保证走查可重复。
- * 返回 `{visible, reason}`：不在该阶段时如实标 NOT_VISIBLE，不伪造通过。
+ * 该工作区挂在「页面骨架」阶段。工作台里如果有项目卡片，就打开第一个项目，
+ * 再按可访问的「页面骨架」步骤进入；前置步骤未完成时如实标 NOT_VISIBLE，不伪造通过。
+ * 看完（或不在该阶段）用「我的项目：打开工作台」退回，保证走查可重复。
  */
 function assertFrontendPanel(win, waitTimeoutMs) {
   let snap = snapshot({ windowId: win.id });
   let openedProject = false;
-  if (!hasText(snap, '识别并生成候选方案')) {
+  if (!isReferenceStageReady(snap)) {
     const picked = pickUniqueProjectCard(snap);
     const card = picked.card;
     if (!card) {
@@ -155,22 +191,30 @@ function assertFrontendPanel(win, waitTimeoutMs) {
     // 不要用名称再查一次（同名会 AMBIGUOUS_TARGET）。
     clickByQuery(win.id, card.ref);
     openedProject = true;
-    // 「我的项目」在侧边栏始终存在，不能拿它当出现信号：只等面板本身。
-    snap = waitForFrontendPanel(win.id, Math.min(waitTimeoutMs, 8000)) || snapshot({ windowId: win.id });
+    sleep(900);
+    snap = snapshot({ windowId: win.id });
   }
 
   let visible = false;
   let reason = '';
-  if (hasText(snap, '识别并生成候选方案')) {
-    assertSnap(snap, FRONTEND_PANEL_TEXTS, '候选前端主链控件');
+  if (isReferenceStageReady(snap)) {
+    assertSnap(snap, FRONTEND_PANEL_TEXTS, '参考图重构工作区控件');
     visible = true;
   } else {
-    reason = '打开的项目不在「开店资料」阶段';
+    const entered = openReferenceReconstruct(win, waitTimeoutMs);
+    snap = entered.snap;
+    if (isReferenceStageReady(snap)) {
+      assertSnap(snap, FRONTEND_PANEL_TEXTS, '参考图重构工作区控件');
+      visible = true;
+    } else {
+      reason = entered.reason || '打开的项目不在「页面骨架 → 参考图重构」阶段';
+    }
   }
 
   // 回到工作台：侧边栏按钮的可读名称固定，不依赖项目标题。
   if (openedProject) {
     try {
+      if (hasText(snap, '参考图重构工作区')) clickByQuery(win.id, '返回模板库匹配');
       clickByQuery(win.id, '我的项目：打开工作台');
       waitForWorkbench(win.id, waitTimeoutMs);
     } catch (error) {
@@ -301,9 +345,9 @@ function main(argv) {
   line(`[6/8] 最终快照 ${back.snapshotId} | refs=${back.refCount} | ${elapsedSinceLast()}ms`);
   const frontend = assertFrontendPanel(win, waitTimeoutMs);
   if (frontend.visible) {
-    line('[7/8] 两分区与候选前端主链控件已通过 UIA 断言（识别/补充要求/目标页面）');
+    line('[7/8] 参考图重构工作区控件已通过 UIA 断言（上传/识别/补充要求/目标页面/返回）');
   } else {
-    line(`[7/8] 候选前端主链 NOT_VISIBLE：${frontend.reason}（未在「开店资料」阶段，未伪造断言）`);
+    line(`[7/8] 参考图重构工作区 NOT_VISIBLE：${frontend.reason}（未伪造断言）`);
   }
 
   record('workspace-panel');

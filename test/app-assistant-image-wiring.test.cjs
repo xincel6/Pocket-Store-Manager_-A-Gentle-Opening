@@ -55,7 +55,7 @@ test('参考图不绕过候选验证：一次发送自动构建，但侧栏不�
   assert.match(app, /resolveFrontendGenerationIntent\(\{[\s\S]{0,160}text,[\s\S]{0,160}images/, '单张 reference 图必须触发 explicit 生成意图');
   const autoRequestAt = app.indexOf("type: 'FRONTEND_AUTO_REQUEST'");
   assert.ok(autoRequestAt >= 0, '同一发送必须以独立 runId 开始自动分析');
-  const commitImageAt = app.indexOf('await commitScreenRefImage(image)', autoRequestAt);
+  const commitImageAt = app.indexOf('await commitScreenRefImage(persistedImage, { syncFrontend: false })', autoRequestAt);
   assert.ok(commitImageAt > autoRequestAt, 'FRONTEND_AUTO_REQUEST 必须先于共享图片提交，避免同步 effect 多推进 revision');
   assert.match(app, /prepareProjectPreview\(\{[\s\S]{0,300}bindingKey:/, '自动链必须先准备当前 run 的独立预览门店');
   assert.match(app, /frontendService\.buildCandidate\(\{/, '分析为 planned 后必须自动构建候选');

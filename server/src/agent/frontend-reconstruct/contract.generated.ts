@@ -2,7 +2,7 @@
  * 由 `scripts/frontend-contract.cjs` 从 `contracts/frontend-reconstruct.v1.json` 生成，**不要手改**。
  * 使用者：server/src/agent/frontend-reconstruct（NestJS 契约与校验）
  * 契约版本：frontend-reconstruct.v1 / draft：frontend-pack-draft.v1
- * 契约摘要：sha256:eef3076d50392fe9ecfa0d3787647c0844607f05863b11a39c25c7cb3f90d6bd
+ * 契约摘要：sha256:52fea8b237c40b2e501a26c843db98f9cf838e23a2a3e48c60c8f1717eb669de
  * 重新生成：node scripts/frontend-contract.cjs --write
  */
 
@@ -17,6 +17,14 @@ export const FRONTEND_CLIENT_PHASES = ["template-pick", "frontend-reconstruct"] 
 export const FRONTEND_THEME_TOKEN_KEYS = ["pageBackground", "primaryColor", "accentColor", "textColor", "tabBarBackground", "tabBarColor", "tabBarSelectedColor"] as const;
 export const FRONTEND_SIZE_STEPS = ["sm", "md", "lg"] as const;
 export const FRONTEND_SIZE_KEYS = ["homeHero", "productCard", "carousel"] as const;
+export const FRONTEND_LAYOUT_WRAP_MODES = ["nowrap", "wrap"] as const;
+export const FRONTEND_SHADOW_STYLES = ["none", "soft", "card", "float"] as const;
+export const FRONTEND_BORDER_WIDTHS = ["none", "hairline", "strong"] as const;
+export const FRONTEND_ALIGN_SELF_VALUES = ["auto", "start", "center", "end", "stretch"] as const;
+export const FRONTEND_OVERFLOW_VALUES = ["visible", "hidden"] as const;
+export const FRONTEND_TEXT_ALIGN_VALUES = ["left", "center", "right"] as const;
+export const FRONTEND_LINE_HEIGHT_STEPS = ["tight", "normal", "loose"] as const;
+export const FRONTEND_LETTER_SPACING_STEPS = ["none", "tight", "wide"] as const;
 export const FRONTEND_REGION_TYPES = ["header", "hero", "nav", "list", "grid", "card", "form", "banner", "footer", "other"] as const;
 export const FRONTEND_LAYOUT_KINDS = ["single-column", "two-column", "grid", "list", "poster"] as const;
 export const FRONTEND_DRAFT_NODE_TYPES = ["component", "slot", "container", "text", "button"] as const;
@@ -125,8 +133,8 @@ export const FRONTEND_TEXT_KEYS = ["type", "textToken", "style"] as const;
 export const FRONTEND_BUTTON_KEYS = ["type", "label", "action", "style"] as const;
 export const FRONTEND_DATA_PROP_KEYS = ["kind", "dataPath"] as const;
 export const FRONTEND_LITERAL_PROP_KEYS = ["kind", "value"] as const;
-export const FRONTEND_LAYOUT_STYLE_KEYS = ["direction", "align", "justify", "gap", "padding", "radius", "width", "minHeight", "backgroundColorToken", "borderColorToken"] as const;
-export const FRONTEND_TEXT_STYLE_KEYS = ["size", "weight", "colorToken"] as const;
+export const FRONTEND_LAYOUT_STYLE_KEYS = ["direction", "align", "justify", "gap", "padding", "radius", "width", "minHeight", "backgroundColorToken", "borderColorToken", "wrap", "shadow", "borderWidth", "alignSelf", "overflow"] as const;
+export const FRONTEND_TEXT_STYLE_KEYS = ["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing"] as const;
 export const FRONTEND_DRAFT_PAGE_JSON_KEYS = ["navigationBarTitleText", "navigationBarBackgroundColor", "navigationBarTextStyle", "backgroundColor", "enablePullDownRefresh"] as const;
 export const FRONTEND_PACK_PAGE_JSON_KEYS = ["navigationBarTitleText", "enablePullDownRefresh", "disableScroll", "backgroundColor", "backgroundTextStyle", "usingComponents"] as const;
 export const FRONTEND_PACK_PAGE_JSON_EMIT_KEYS = ["navigationBarTitleText", "enablePullDownRefresh", "backgroundColor"] as const;

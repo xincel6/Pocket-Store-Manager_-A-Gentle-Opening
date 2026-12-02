@@ -9,11 +9,16 @@ function formatBytes(bytes) {
 
 function imageStatusLabel(frontendView, imageStatus) {
   const status = frontendView?.status || 'idle';
+  const analysisStatus = frontendView?.analysis?.status || null;
   if (status === 'idle') return imageStatus === 'replaced' ? '重新上传后待识别' : '待识别';
   if (status === 'analyzing') return '识别中';
   if (status === 'needs_input') return '需补充';
-  if (status === 'rejected' || status === 'failed') return '识别失败';
-  if (status === 'cancelled') return '待识别';
+  if (status === 'rejected') return analysisStatus ? '已识别，不支持' : '识别失败';
+  if (status === 'failed') {
+    // 构建/验证失败时识别结果仍然在；只有确实没有分析结果才是「识别失败」。
+    return analysisStatus ? '已识别，生成未完成' : '识别失败';
+  }
+  if (status === 'cancelled') return analysisStatus ? '已识别，已取消' : '待识别';
   return '已分析';
 }
 

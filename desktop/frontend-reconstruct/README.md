@@ -26,6 +26,22 @@
 | `repair.cjs` | 最多 2 轮受控修复：只发结构化 issues + 有界 previousDraft | 否（传输层由 P4 注入） |
 | `verify-runtime.cjs` | 固定包装 `scripts/wechat-devtools-run.cjs`：固定参数、超时、取消、证据路径 | 是 |
 
+## 项目级恢复与只读复核（2026-11-20）
+
+重开项目不重新识别参考图，也不再跑模型/构建/微信：
+
+- `src/domain/frontendReconstructSession.mjs` 定义 `frontend-reconstruct-session.v1`，只持久化白名单：
+  状态、`runId`、`revision`、输入（utterance/targetPages/图片资产元数据）、识别结果与草稿、
+  候选摘要、静态/运行时证据、采用记录与历史。图片 base64、data URL、绝对路径、完整 prompt、
+  原始模型响应和进行中的 `progress/pendingOp` 一律不落盘。
+- 快照位置是项目 `project.json` 的 `frontendReconstruct`；候选文件仍在
+  `<userData>/projects/<projectId>/frontend-runs/<runId>/attempts/attempt-<n>/`，
+  采用记录仍由 `frontendCandidate` 作为正式事实源。
+- 主进程新增只读 `frontend:restore-candidate`（preload `restoreCandidate`）：只校验 attempt 身份、
+  重放静态门禁、读取最新 dry-run/运行时证据并返回脱敏摘要，不写 run/attempt，不触发构建/验证。
+- 恢复是 fail closed：在途状态转成明确的 interrupted/partial/failed，不自动续跑；候选缺失或身份漂移
+  只清候选并保留识别结果/草稿；运行时证据不属于当前候选时降级为 `BLOCKED`，绝不沿用旧 PASS。
+
 ## 用法（P4 接线前的直接入口）
 
 ```js

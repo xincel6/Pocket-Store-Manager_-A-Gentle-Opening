@@ -3,7 +3,7 @@
 /**
  * P4：候选前端的受信 IPC（Electron 主进程侧）。
  *
- * 只给渲染进程 7 个命令式语义入口 + 1 个进度订阅：
+ * 只给渲染进程 8 个命令式语义入口 + 1 个进度订阅：
  *   frontend:analyze / build-candidate / validate-candidate / verify-candidate /
  *   adopt-candidate / discard-candidate / cancel-run，进度走 `frontend:progress` 事件。
  *
@@ -165,6 +165,7 @@ const ALLOWED_KEYS = Object.freeze({
   ]),
   'frontend:build-candidate': Object.freeze(['projectId', 'runId', 'draft', 'plan', 'storeId', 'backendVersions', 'requestId', 'revision']),
   'frontend:validate-candidate': Object.freeze(['projectId', 'runId', 'attempt']),
+  'frontend:restore-candidate': Object.freeze(['projectId', 'runId', 'attempt']),
   'frontend:verify-candidate': Object.freeze(['projectId', 'runId', 'attempt', 'appId', 'timeoutMs']),
   'frontend:adopt-candidate': Object.freeze(['projectId', 'runId', 'attempt', 'partialConfirmed', 'requestId', 'revision', 'candidateId']),
   'frontend:discard-candidate': Object.freeze(['projectId', 'runId', 'attempt']),
@@ -1205,6 +1206,76 @@ function createFrontendReconstructIpc(options) {
     });
   }
 
+  /**
+   * 只读恢复：重开项目后复核未采用候选是否仍在、身份是否一致、证据是否属于它。
+   *
+   * 与 validateCandidate 的区别：多返回一份**已脱敏**的运行时摘要，供界面恢复
+   * PASS/PARTIAL 状态；绝不重新构建、重新验证或写任何采用记录。
+   */
+  async function restoreCandidate(event, payload) {
+    const checked = validateAttemptPayload(payload, 'frontend:restore-candidate');
+    if (checked.error) return checked.error;
+    const resolved = resolveAttempt(state, payload);
+    if (resolved.error) return resolved.error;
+    const verified = reconstruct.verifyOverlay ? reconstruct.verifyOverlay({ overlayRoot: path.join(resolved.attemptDir, 'overlay') }) : null;
+    if (verified && verified.ok !== true) {
+      return fail(CODES.WORKSPACE_INVALID, '候选 overlay 注册表校验失败：' + bounded(verified.message || verified.code, 120));
+    }
+    const dry = latestDryRun(resolved.attemptDir);
+    if (!dry.ok) return fail(dry.code, dry.message);
+    const evidence = dry.evidence;
+    if (!isPlainObject(evidence) || evidence.candidateId !== resolved.meta.candidate.id) {
+      return fail(CODES.VERIFICATION_MISSING, 'dry-run 证据与候选身份不一致');
+    }
+    const bounds = checkCandidateBounds(state, resolved.attemptDir, resolved.meta);
+    if (!bounds.ok) return bounds;
+    const staticGates = staticGateOf(evidence);
+    const repair = repairFieldsOf(evidence);
+    const runtimeRecord = latestRuntimeEvidence(resolved.attemptDir);
+    let runtime = null;
+    if (runtimeRecord && isPlainObject(runtimeRecord.evidence)) {
+      const recorded = runtimeRecord.evidence;
+      const recordedCandidate = isPlainObject(recorded.candidate) ? recorded.candidate : null;
+      const integrity = resolved.meta.candidate.integrity;
+      const sameCandidate = Boolean(recordedCandidate
+        && recordedCandidate.id === resolved.meta.candidate.id
+        && recordedCandidate.version === resolved.meta.candidate.version
+        && recordedCandidate.integrity === integrity);
+      const status = sameCandidate && RUNTIME_STATUSES.includes(recorded.status)
+        ? recorded.status
+        : 'BLOCKED';
+      runtime = {
+        status,
+        code: sameCandidate ? (bounded(recorded.code, 60) || null) : 'FRONTEND_RUNTIME_EVIDENCE_STALE',
+        summary: sameCandidate
+          ? bounded(recorded.summary, MAX_MESSAGE_CHARS)
+          : '运行时证据不属于当前候选，不能恢复为 PASS；需要重新验证。',
+        screenshots: (Array.isArray(recorded.screenshots) ? recorded.screenshots : [])
+          .slice(0, MAX_SCREENSHOTS)
+          .map((shot) => ({
+            name: bounded(shot && shot.name, 120),
+            bytes: Number.isFinite(shot && shot.bytes) ? shot.bytes : 0,
+          }))
+          .filter((shot) => shot.name),
+        pages: [],
+        interactions: [],
+        at: bounded(recorded.generatedAt, 40) || null,
+      };
+    }
+    return ok({
+      code: staticGates.ok ? 'FRONTEND_CANDIDATE_READY' : staticGates.code || CODES.BUILD_FAILED,
+      message: staticGates.ok ? '候选静态门禁复核通过' : '候选静态门禁未通过',
+      candidate: describeAttempt(resolved.meta),
+      verification: {
+        static: staticGates,
+        repairs: repair.repairs,
+        repairStatus: repair.repairStatus,
+        runtime,
+      },
+      artifacts: { attemptRelative: attemptRelative(state, resolved.attemptDir) },
+    });
+  }
+
   async function verifyCandidate(event, payload) {
     const checked = validateAttemptPayload(payload, 'frontend:verify-candidate');
     if (checked.error) return checked.error;
@@ -1458,6 +1529,7 @@ function createFrontendReconstructIpc(options) {
     'frontend:analyze': analyze,
     'frontend:build-candidate': buildCandidate,
     'frontend:validate-candidate': validateCandidate,
+    'frontend:restore-candidate': restoreCandidate,
     'frontend:verify-candidate': verifyCandidate,
     'frontend:adopt-candidate': adoptCandidate,
     'frontend:discard-candidate': discardCandidate,

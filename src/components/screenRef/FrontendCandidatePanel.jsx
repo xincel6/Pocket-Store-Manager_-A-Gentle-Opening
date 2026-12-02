@@ -109,7 +109,7 @@ export default function FrontendCandidatePanel({
         </p>
         {safe.modeNote ? <p className="screen-ref-disclaimer">{safe.modeNote}</p> : null}
         <p className="screen-ref-note" role="note">
-          候选状态只保留在本次应用会话里；重开项目后需要重新生成（采用记录由项目快照负责）。
+          识别结果、草稿和未采用候选都会随项目保存；重开项目后直接恢复当前进度，不会自动重新识别或重新构建。
         </p>
         {desktopMode ? null : (
           <p className="screen-ref-note" role="note">

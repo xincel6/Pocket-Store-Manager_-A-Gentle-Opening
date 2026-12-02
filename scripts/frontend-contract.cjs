@@ -46,6 +46,14 @@ const REQUIRED_ENUMS = [
   'themeTokenKeys',
   'sizeSteps',
   'sizeKeys',
+  'layoutWrapModes',
+  'shadowStyles',
+  'borderWidths',
+  'alignSelfValues',
+  'overflowValues',
+  'textAlignValues',
+  'lineHeightSteps',
+  'letterSpacingSteps',
   'regionTypes',
   'layoutKinds',
   'draftNodeTypes',
@@ -232,6 +240,14 @@ function renderServerModule(contract, hash) {
     themeTokenKeys: 'FRONTEND_THEME_TOKEN_KEYS',
     sizeSteps: 'FRONTEND_SIZE_STEPS',
     sizeKeys: 'FRONTEND_SIZE_KEYS',
+    layoutWrapModes: 'FRONTEND_LAYOUT_WRAP_MODES',
+    shadowStyles: 'FRONTEND_SHADOW_STYLES',
+    borderWidths: 'FRONTEND_BORDER_WIDTHS',
+    alignSelfValues: 'FRONTEND_ALIGN_SELF_VALUES',
+    overflowValues: 'FRONTEND_OVERFLOW_VALUES',
+    textAlignValues: 'FRONTEND_TEXT_ALIGN_VALUES',
+    lineHeightSteps: 'FRONTEND_LINE_HEIGHT_STEPS',
+    letterSpacingSteps: 'FRONTEND_LETTER_SPACING_STEPS',
     regionTypes: 'FRONTEND_REGION_TYPES',
     layoutKinds: 'FRONTEND_LAYOUT_KINDS',
     draftNodeTypes: 'FRONTEND_DRAFT_NODE_TYPES',
@@ -312,6 +328,14 @@ function renderDesktopModule(contract, hash) {
   lines.push(`const THEME_TOKEN_KEYS = Object.freeze(${listLiteral(contract.enums.themeTokenKeys)});`);
   lines.push(`const SIZE_STEPS = Object.freeze(${listLiteral(contract.enums.sizeSteps)});`);
   lines.push(`const SIZE_KEYS = Object.freeze(${listLiteral(contract.enums.sizeKeys)});`);
+  lines.push(`const LAYOUT_WRAP_MODES = Object.freeze(${listLiteral(contract.enums.layoutWrapModes)});`);
+  lines.push(`const SHADOW_STYLES = Object.freeze(${listLiteral(contract.enums.shadowStyles)});`);
+  lines.push(`const BORDER_WIDTHS = Object.freeze(${listLiteral(contract.enums.borderWidths)});`);
+  lines.push(`const ALIGN_SELF_VALUES = Object.freeze(${listLiteral(contract.enums.alignSelfValues)});`);
+  lines.push(`const OVERFLOW_VALUES = Object.freeze(${listLiteral(contract.enums.overflowValues)});`);
+  lines.push(`const TEXT_ALIGN_VALUES = Object.freeze(${listLiteral(contract.enums.textAlignValues)});`);
+  lines.push(`const LINE_HEIGHT_STEPS = Object.freeze(${listLiteral(contract.enums.lineHeightSteps)});`);
+  lines.push(`const LETTER_SPACING_STEPS = Object.freeze(${listLiteral(contract.enums.letterSpacingSteps)});`);
   lines.push(`const REPAIR_ISSUE_CODES = Object.freeze(${listLiteral(contract.enums.repairIssueCodes)});`);
   lines.push('');
   lines.push('const LIMITS = Object.freeze({');
@@ -369,6 +393,14 @@ function renderDesktopModule(contract, hash) {
   lines.push('  THEME_TOKEN_KEYS,');
   lines.push('  SIZE_STEPS,');
   lines.push('  SIZE_KEYS,');
+  lines.push('  LAYOUT_WRAP_MODES,');
+  lines.push('  SHADOW_STYLES,');
+  lines.push('  BORDER_WIDTHS,');
+  lines.push('  ALIGN_SELF_VALUES,');
+  lines.push('  OVERFLOW_VALUES,');
+  lines.push('  TEXT_ALIGN_VALUES,');
+  lines.push('  LINE_HEIGHT_STEPS,');
+  lines.push('  LETTER_SPACING_STEPS,');
   lines.push('  REPAIR_ISSUE_CODES,');
   lines.push('  LIMITS,');
   lines.push('  DRAFT_ERROR_CODES,');

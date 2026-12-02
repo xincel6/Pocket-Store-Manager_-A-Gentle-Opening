@@ -253,7 +253,7 @@ function fakeFetch(response) {
   return { impl, calls };
 }
 
-test('preload 只暴露 8 个候选前端语义 API，且没有通用 IPC', () => {
+test('preload 只暴露 9 个候选前端语义 API，且没有通用 IPC', () => {
   const source = fs.readFileSync(path.join(REPO, 'desktop', 'preload.cjs'), 'utf8');
   const listenerSets = new Map();
   const invokes = [];
@@ -280,6 +280,7 @@ test('preload 只暴露 8 个候选前端语义 API，且没有通用 IPC', () =
     'analyzeFrontend',
     'buildCandidate',
     'validateCandidate',
+    'restoreCandidate',
     'verifyCandidate',
     'adoptCandidate',
     'discardCandidate',
@@ -298,6 +299,7 @@ test('preload 只暴露 8 个候选前端语义 API，且没有通用 IPC', () =
     analyzeFrontend: 'frontend:analyze',
     buildCandidate: 'frontend:build-candidate',
     validateCandidate: 'frontend:validate-candidate',
+    restoreCandidate: 'frontend:restore-candidate',
     verifyCandidate: 'frontend:verify-candidate',
     adoptCandidate: 'frontend:adopt-candidate',
     discardCandidate: 'frontend:discard-candidate',
@@ -333,6 +335,7 @@ test('IPC 拒绝不可信 sender，所有语义 channel 都走同一道检查', 
     'frontend:build-candidate',
     'frontend:cancel-run',
     'frontend:discard-candidate',
+    'frontend:restore-candidate',
     'frontend:validate-candidate',
     'frontend:verify-candidate',
   ]);
@@ -553,6 +556,46 @@ test('build：真实 materialize + dry-run 全链路通过，返回体无绝对�
   assert.strictEqual(validated.ok, true, JSON.stringify(validated));
   assert.strictEqual(validated.verification.static.ok, true);
   assert.strictEqual(validated.candidate.candidateId, result.candidate.candidateId);
+
+  // 重开项目只读恢复：返回候选摘要 + 静态复核 + 脱敏运行时摘要，不写任何记录。
+  const runJson = path.join(userDataDir, 'projects', 'p_build1234', 'frontend-runs', 'frun-ipc-build', 'run.json');
+  const runBefore = fs.readFileSync(runJson, 'utf8');
+  const restored = await created.handlers['frontend:restore-candidate'](event, {
+    projectId: 'p_build1234',
+    runId: 'frun-ipc-build',
+    attempt: 1,
+  });
+  assert.strictEqual(restored.ok, true, JSON.stringify(restored));
+  assert.strictEqual(restored.candidate.candidateId, result.candidate.candidateId);
+  assert.strictEqual(restored.candidate.attempt, 1);
+  assert.strictEqual(restored.verification.static.ok, true);
+  assert.strictEqual(restored.verification.runtime, null, '没跑微信时不得伪造运行时证据');
+  assert.strictEqual(fs.readFileSync(runJson, 'utf8'), runBefore, '恢复必须是只读的');
+
+  // 运行时证据若属于别的候选，恢复必须降级为 BLOCKED，绝不把 PASS 套到当前候选上。
+  const runtimeDir = path.join(attemptDir, 'verification', 'runtime-1');
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  fs.writeFileSync(path.join(runtimeDir, 'frontend-runtime.json'), JSON.stringify({
+    schemaVersion: 'frontend-runtime.v1',
+    generatedAt: '2026-11-20T00:00:00.000Z',
+    status: 'PASS',
+    code: 'PASS',
+    summary: '伪造的旧候选 PASS',
+    screenshots: [{ name: 'home.png', bytes: 10 }],
+    candidate: {
+      id: 'fr-000000000000',
+      version: '1.0.0',
+      integrity: 'sha256:' + 'f'.repeat(64),
+    },
+  }), 'utf8');
+  const stale = await created.handlers['frontend:restore-candidate'](event, {
+    projectId: 'p_build1234',
+    runId: 'frun-ipc-build',
+    attempt: 1,
+  });
+  assert.strictEqual(stale.ok, true, JSON.stringify(stale));
+  assert.strictEqual(stale.verification.runtime.status, 'BLOCKED');
+  assert.strictEqual(stale.verification.runtime.code, 'FRONTEND_RUNTIME_EVIDENCE_STALE');
 });
 
 test('采用门槛：静态通过但微信未跑必须单独确认；确认后写采用记录；可放弃', async (t) => {

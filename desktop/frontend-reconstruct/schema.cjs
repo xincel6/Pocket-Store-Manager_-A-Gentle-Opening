@@ -33,6 +33,14 @@ const {
   THEME_TOKEN_KEYS,
   SIZE_STEPS,
   SIZE_KEYS,
+  LAYOUT_WRAP_MODES,
+  SHADOW_STYLES,
+  BORDER_WIDTHS,
+  ALIGN_SELF_VALUES,
+  OVERFLOW_VALUES,
+  TEXT_ALIGN_VALUES,
+  LINE_HEIGHT_STEPS,
+  LETTER_SPACING_STEPS,
   LIMITS,
   DRAFT_ERROR_CODES,
   FORBIDDEN_TEXT_PATTERNS,
@@ -336,6 +344,11 @@ function parseLayoutStyle(raw, path, facts) {
   if (style.borderColorToken !== undefined) {
     out.borderColorToken = assertEnum(style.borderColorToken, facts.themeTokens, `${path}.borderColorToken`, code);
   }
+  if (style.wrap !== undefined) out.wrap = assertEnum(style.wrap, LAYOUT_WRAP_MODES, `${path}.wrap`, code);
+  if (style.shadow !== undefined) out.shadow = assertEnum(style.shadow, SHADOW_STYLES, `${path}.shadow`, code);
+  if (style.borderWidth !== undefined) out.borderWidth = assertEnum(style.borderWidth, BORDER_WIDTHS, `${path}.borderWidth`, code);
+  if (style.alignSelf !== undefined) out.alignSelf = assertEnum(style.alignSelf, ALIGN_SELF_VALUES, `${path}.alignSelf`, code);
+  if (style.overflow !== undefined) out.overflow = assertEnum(style.overflow, OVERFLOW_VALUES, `${path}.overflow`, code);
   return out;
 }
 
@@ -354,6 +367,11 @@ function parseTextStyle(raw, path, facts) {
   }
   if (style.colorToken !== undefined) {
     out.colorToken = assertEnum(style.colorToken, facts.themeTokens, `${path}.colorToken`, code);
+  }
+  if (style.align !== undefined) out.align = assertEnum(style.align, TEXT_ALIGN_VALUES, `${path}.align`, code);
+  if (style.lineHeight !== undefined) out.lineHeight = assertEnum(style.lineHeight, LINE_HEIGHT_STEPS, `${path}.lineHeight`, code);
+  if (style.letterSpacing !== undefined) {
+    out.letterSpacing = assertEnum(style.letterSpacing, LETTER_SPACING_STEPS, `${path}.letterSpacing`, code);
   }
   return out;
 }
@@ -562,6 +580,14 @@ module.exports = {
   THEME_TOKEN_KEYS,
   SIZE_STEPS,
   SIZE_KEYS,
+  LAYOUT_WRAP_MODES,
+  SHADOW_STYLES,
+  BORDER_WIDTHS,
+  ALIGN_SELF_VALUES,
+  OVERFLOW_VALUES,
+  TEXT_ALIGN_VALUES,
+  LINE_HEIGHT_STEPS,
+  LETTER_SPACING_STEPS,
   LIMITS,
   DRAFT_ERROR_CODES,
   PAGE_JSON_KEYS,

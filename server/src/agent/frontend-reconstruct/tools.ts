@@ -423,7 +423,7 @@ export function createFrontendReconstructTools(session: FrontendReconstructSessi
     name: GET_FRONTEND_CAPABILITIES_TOOL,
     title: '读取前端能力',
     description:
-      '只读：返回目标页真实可用的组件 props/events、插槽、控制器动作、数据路径、主题 token 与尺寸档位。生成前先调用。',
+      '只读：返回目标页真实可用的组件 props/events、插槽、控制器动作、数据路径、主题 token、尺寸档位与 pageBlueprints（Base 页面骨架/视觉规则）。生成前先调用。',
     parameters: GET_FRONTEND_CAPABILITIES_SCHEMA,
     sideEffect: 'read',
     timeoutMs: 5_000,

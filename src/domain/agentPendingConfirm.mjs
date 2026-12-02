@@ -19,9 +19,9 @@ const ACTION_TARGETS = Object.freeze({
   'template.select': { jumpId: 'template-apply', phase: 'template-pick' },
   'template.revise': { jumpId: 'template-revise', phase: 'template-pick' },
   // 参考图候选
-  'frontend.reconstruct': { jumpId: 'frontend-candidates', phase: 'image-review' },
-  'frontend.adopt': { jumpId: 'frontend-candidates', phase: 'image-review' },
-  'frontend.discard': { jumpId: 'frontend-candidates', phase: 'image-review' },
+  'frontend.reconstruct': { jumpId: 'frontend-candidates', phase: 'frontend-reconstruct' },
+  'frontend.adopt': { jumpId: 'frontend-candidates', phase: 'frontend-reconstruct' },
+  'frontend.discard': { jumpId: 'frontend-candidates', phase: 'frontend-reconstruct' },
   // 导出：体检面板 + 导出按钮
   'export.preflight': { jumpId: 'export-preflight', phase: 'deploy' },
   'export.choose-directory': { jumpId: 'deploy-start', phase: 'deploy' },

@@ -148,12 +148,20 @@ Authorization: Bearer <宿主注入的短期 Token；development/test 且 AGENT_
 | `visual.theme` | object | 键仅七类 Base 颜色 token：`pageBackground/primaryColor/accentColor/textColor/tabBarBackground/tabBarColor/tabBarSelectedColor`；**且必须是当前注入事实 `themeTokens` 声明的子集**；值 `#RRGGBB`，输出统一大写 |
 | `visual.sizes` | object | 键仅事实 `sizeKeys`（`homeHero/productCard/carousel`）；值 `sm\|md\|lg` |
 | `visual.density` | string | 可省略；`compact\|comfortable`，缺省归一为 `comfortable` |
+| 视觉生效边界 | — | `visual.theme` 与 `visual.sizes.homeHero/productCard` 会在构建候选前投影到 CompositionPlan 的 `themeTokens` / `presentationTokens`，让参考图配色真正进入候选；非法/未知值忽略，不回退为任意 CSS。`carousel` 档位当前只作为需求摘要，不写 Plan |
 | `bindings` | array | 0–64 项；`regionId` 必须存在于本需求；`status=bound` 时**恰好一个** `dataPath` 或 `eventName`，且必须命中事实；`status=unknown` 时两者都不能有 |
 | `unknownRegions` | array | 0–24 项；`{ regionId?, label, reason }`；`regionId` 若给出必须存在 |
 | `lowConfidence` | array | 0–24 项；`{ regionId, confidence(0–1), reason }`；`regionId` 必须存在 |
 | `inferredInteractions` | array | 0–16 项；`{ regionId, label, reason }`；只描述可观察交互。禁止出现 facts 里任何动作名，也禁止 `action:` / `page:` / `route:` / `/pages/` 前缀或路由路径 |
 | `unsupported` | array | 0–16 项；`{ capability?, label, reason }`；`capability` 若给出必须是真实事实 id |
 | `degradations` | array | 0–16 项；`{ regionId?, label, reason, severity: info\|warn }`；`regionId` 若给出必须存在 |
+
+### 4.1.1 服务端页面蓝图（pageBlueprints）
+
+`get_frontend_capabilities` 额外返回 `pageBlueprints`：每页给出 `archetype`（分区顺序）、
+`sections[]`（`role/required/component?/slot?/action?/hint`）与 `visualRules`。蓝图只引用当前
+`pageFacts`/`keyActions` 已声明的真实能力，构建时会过滤不存在的引用；它是模型设计草稿的
+结构基线，不是新的节点类型或执行入口。模型仍必须在 DSL 中逐项写出节点，并保留全部 keyActions。
 
 ### 4.2 分区（RegionNode）
 
@@ -319,10 +327,16 @@ FrontendPack 文件并补 slot fallback 锚点。
 `justify(start|center|end|between|around)`、`gap(none|xs|sm|md|lg|xl)`、
 `padding(none|xs|sm|md|lg|xl)`、`radius(none|sm|md|lg|full)`、
 `width(auto|full|40–750 整数)`、`minHeight(0–2000 整数)`、
-`backgroundColorToken`/`borderColorToken`（必须是事实 theme token）。显式给出时不得为空对象。
+`backgroundColorToken`/`borderColorToken`（必须是事实 theme token）、
+`wrap(nowrap|wrap)`、`shadow(none|soft|card|float)`、`borderWidth(none|hairline|strong)`、
+`alignSelf(auto|start|center|end|stretch)`、`overflow(visible|hidden)`。显式给出时不得为空对象。
 
 `text.style` / `button.style`：`size(sm|md|lg)`、`weight(400|500|600|700)`、
-`colorToken`（事实 theme token）；显式给出时不得为空对象。
+`colorToken`（事实 theme token）、`align(left|center|right)`、
+`lineHeight(tight|normal|loose)`、`letterSpacing(none|tight|wide)`；显式给出时不得为空对象。
+
+所有档位都由本地 renderer 映射为固定 rpx / CSS，模型不能写 `0 0 1px red` 这类原文；
+`shadow`/`borderWidth`/`lineHeight` 等值只是枚举，不是自由字符串。
 
 **禁止**：任意 CSS 文本、未知样式键、px/rem 自由值、渐变/定位/动画等无法确定性输出的属性。
 
@@ -649,6 +663,20 @@ interface FrontendFacts {
 **范围说明**：P0 阶段只交付上面这些纯契约能力，没有注册 Controller/Service、生成能力快照或实现
 桌面链路；P1 已按本契约新增 `controller.ts`/`service.ts`/`tools.ts`/`capabilities.ts` 与只读能力
 快照，并用 C1/C2 硬化校验响应。契约以本文与 `schema.ts`/`state.ts` 为准，P1 只消费、不改语义。
+
+### 12.1 桌面项目快照与重开恢复（2026-11-20）
+
+- `project.json.frontendReconstruct` 使用 `frontend-reconstruct-session.v1`，只存可复盘的稳定字段：
+  状态/`runId`/`revision`、输入（utterance、targetPages、图片 `assetId/name/mediaType/bytes`）、
+  `planned` 分析结果与有界草稿、候选摘要、静态/运行时证据、采用记录与历史。
+- **不落盘**：图片 `dataBase64`、data URL、本机绝对路径、完整 prompt、原始模型响应、
+  进行中的 `progress/pendingOp`。绝对路径文本在摘要中替换为 `[本地路径]`，含禁用键的草稿整份丢弃。
+- 重开流程：`fromDocument` 恢复会话 → App 按资产元数据回读图片 → 桌面端调用只读
+  `frontend:restore-candidate` 复核未采用候选 → `FRONTEND_HYDRATE`。**不自动**调用
+  `/agent/frontend-reconstruct`、不自动 build/dry-run、不自动跑微信验证。
+- 在途状态不假装完成：有分析→`planning`，没有结果→`failed/FRONTEND_RESTORE_INTERRUPTED`；
+  候选缺失/漂移→清候选但保留识别结果与草稿；运行时证据身份不匹配→`BLOCKED`，旧 PASS 不沿用。
+- 浏览器模式无法复核本地候选文件，界面如实要求桌面端；采用记录仍以 `frontendCandidate` 为正式事实源。
 
 ---
 

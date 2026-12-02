@@ -61,7 +61,7 @@ const STAGE_PHASES = Object.freeze({
     PHASES.STORE_INFO,
   ]),
   capabilities: Object.freeze([PHASES.FEATURES]),
-  template: Object.freeze([PHASES.BUILDING, PHASES.TEMPLATE_PICK]),
+  template: Object.freeze([PHASES.BUILDING, PHASES.TEMPLATE_PICK, PHASES.FRONTEND_RECONSTRUCT]),
   material: Object.freeze([PHASES.PROMPT_STUDIO, PHASES.IMAGE_REVIEW]),
   export: Object.freeze([PHASES.DEPLOY]),
 });

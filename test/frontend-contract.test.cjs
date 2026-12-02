@@ -32,7 +32,9 @@ test('契约源存在且结构自洽（版本/枚举/上限/正则/键白名单�
   assert.strictEqual(contract.factsVersion, 'frontend-facts.v1');
   assert.strictEqual(contract.pageFactsVersion, 'frontend-page-facts.v1');
   // 三个消费面都必须能拿到的共享枚举/白名单。
-  for (const key of ['targetPages', 'themeTokenKeys', 'sizeSteps', 'sizeKeys', 'regionTypes',
+  for (const key of ['targetPages', 'themeTokenKeys', 'sizeSteps', 'sizeKeys', 'layoutWrapModes',
+    'shadowStyles', 'borderWidths', 'alignSelfValues', 'overflowValues', 'textAlignValues',
+    'lineHeightSteps', 'letterSpacingSteps', 'regionTypes',
     'layoutKinds', 'draftNodeTypes', 'toolNames', 'stopReasons', 'responseStatuses', 'states',
     'repairIssueCodes', 'draftErrorCodes']) {
     assert.ok(contract.enums[key], 'enums 缺少：' + key);
