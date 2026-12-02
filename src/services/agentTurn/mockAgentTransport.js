@@ -248,7 +248,7 @@ function buildMockReply({ draft, validation, recognized, notes }) {
   const suffix = [];
   if (notes.truncated) suffix.push('输入较长，我只处理了前 500 字。');
   if (notes.extraHours) suffix.push('营业时间最多保留 3 段。');
-  if (notes.extraDishes) suffix.push('本轮只保留前 5 道菜。');
+  if (notes.extraDishes) suffix.push(`本轮只保留最多 ${MAX_DISHES} 道菜。`);
   if (notes.invalidPriceNames.length) {
     suffix.push(`${notes.invalidPriceNames.join('、')}的价格格式不正确，请在右侧改成 28 或 28.50。`);
   }

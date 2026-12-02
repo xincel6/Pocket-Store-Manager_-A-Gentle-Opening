@@ -134,11 +134,16 @@ test('模板页仍然只有一个模板修改入口（能力没被删掉，也�
   assert.match(gallery, /aria-label=\{`就用这套：\$\{selected\.name\}`\}/);
 });
 
-test('布局：模板详情两栏按容器宽度换行，文字不会被挤成竖排', () => {
+test('布局：模板详情单列排列，标题与预览按钮分列两侧，不重叠', () => {
   const preview = read('src/styles/preview.css');
+  const gallery = read('src/components/flow/TemplateGallery.jsx');
   assert.match(preview, /\.template-gallery \.template-detail \{[^}]*display: flex;/);
-  assert.match(preview, /\.template-gallery \.template-detail \{[^}]*flex-wrap: wrap;/);
-  assert.match(preview, /\.template-gallery \.template-detail-info \{[^}]*min-width: 300px;/);
+  assert.match(preview, /\.template-gallery \.template-detail \{[^}]*flex-direction: column;/);
+  assert.match(preview, /\.template-detail-head \{[^}]*justify-content: space-between;/);
+  assert.match(preview, /\.template-detail-head \{[^}]*flex-wrap: wrap;/);
+  assert.match(preview, /\.template-gallery \.template-detail-launch \.preview-launch-btn \{[^}]*font-size: 13\.5px;/);
+  assert.match(gallery, /className="template-detail-head"/);
+  assert.match(gallery, /className="template-detail-launch"/);
 
   const flow = read('src/styles/flow.css');
   assert.match(flow, /\.template-gallery \.satisfy-prompt \{[^}]*flex-wrap: wrap;/);
@@ -248,4 +253,12 @@ test('高亮反馈：闪两下，减少动态效果时退化成稳定高亮', ()
   // 类名要留够两次动画的时间再撤掉，否则只看到一下
   assert.match(app, /classList\.add\('is-jump-flash'\)/);
   assert.match(app, /setTimeout\(\(\) => node\.classList\.remove\('is-jump-flash'\), 1600\)/);
+});
+test('修改结果面板：标签、路径与撤销按钮文字必须加深，不能发白', () => {
+  const flow = read('src/styles/flow.css');
+  assert.match(flow, /\.template-gallery \.template-revise-change-label \{[^}]*color: var\(--ink\)/);
+  assert.match(flow, /\.template-gallery \.template-revise-change-path \{[^}]*color: var\(--accent-strong\)/);
+  assert.match(flow, /\.template-gallery \.template-revise-status \{[^}]*color: var\(--ink\)/);
+  assert.match(flow, /\.template-gallery \.template-revise-undo \{[^}]*color: var\(--ink-soft\)/);
+  assert.match(flow, /\.template-gallery \.template-revise-changes \{[^}]*background: var\(--bg-sunken\)/);
 });

@@ -19,7 +19,7 @@ function readApp() {
   return fs.readFileSync(APP_PATH, 'utf8');
 }
 
-test('模板页：TemplateGallery 接入展示状态、对比与对话修改回调', () => {
+test('模板页：TemplateGallery 接入展示状态、真实预览与对话修改回调', () => {
   const source = readApp();
   assert.match(
     source,
@@ -33,8 +33,7 @@ test('模板页：TemplateGallery 接入展示状态、对比与对话修改回�
     /<TemplateGallery[\s\S]*?onClearReviseError=\{[^}]*TEMPLATE_REVISE_CLEAR[^}]*\}/,
     'onClearReviseError 必须派发 TEMPLATE_REVISE_CLEAR',
   );
-  assert.match(source, /<TemplateGallery[\s\S]*?compareIds=\{compareIds\}/, '必须传入 compareIds');
-  assert.match(source, /<TemplateGallery[\s\S]*?onCompareChange=\{setCompareIds\}/, '必须传入 onCompareChange');
+  assert.doesNotMatch(source, /compareIds|onCompareChange/, '并排对比已删除，不应再传相关 props');
   assert.match(
     source,
     /<TemplateGallery[\s\S]*?mockRevise=\{templateReviseTransport\.mock\}/,

@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Check, GitCompareArrows } from 'lucide-react';
+import { Check } from 'lucide-react';
 import SatisfactionPrompt from './SatisfactionPrompt.jsx';
-import TemplateCompare from './TemplateCompare.jsx';
 import TemplateRevisePanel from './TemplateRevisePanel.jsx';
 import MiniProgramPreview from '../preview/MiniProgramPreview.jsx';
 import PreviewLaunchButton from '../preview/PreviewLaunchButton.jsx';
@@ -20,7 +19,7 @@ import { SATISFACTION } from '../../domain/onboardingScript.mjs';
  *
  * 新增 props 全部可选，未传时行为与之前一致：
  * - `presentation` / `onRevise` / `onClearReviseError`：「对话修改当前模板」面板；
- * - `compareIds` / `onCompareChange`：并排对比（最多 2 个完整预览）。
+
  */
 export default function TemplateGallery({
   candidates = [],
@@ -37,8 +36,7 @@ export default function TemplateGallery({
   onClearReviseError,
   canUndo = false,
   onUndo,
-  compareIds = null,
-  onCompareChange,
+
   mockRevise = null,
   previewProjectPath = null,
   onPrepareProject = null,
@@ -58,13 +56,7 @@ export default function TemplateGallery({
     : null;
 
   const ids = list.map((item) => item.id);
-  const compareEnabled = typeof onCompareChange === 'function';
-  const activeCompare = (() => {
-    if (!Array.isArray(compareIds) || compareIds.length !== 2) return null;
-    const [left, right] = compareIds;
-    if (left === right || !ids.includes(left) || !ids.includes(right)) return null;
-    return [left, right];
-  })();
+
   const reviseEnabled = typeof onRevise === 'function' || presentation != null;
   // B4 规则 1：模板页先说明「真实独立结构有几套」，同一结构的候选只算配色方案。
   const coverage = describeStructureCoverage(ids);
@@ -75,52 +67,18 @@ export default function TemplateGallery({
     : (reviseEnabled ? describeTemplateReviseTransport().mock : false);
 
 
-  const handleToggleCompare = () => {
-    if (!compareEnabled) return;
-    if (activeCompare) {
-      onCompareChange(null);
-      return;
-    }
-    const left = selected?.id ?? ids[0];
-    const right = ids.find((id) => id !== left);
-    if (!left || !right) return;
-    onCompareChange([left, right]);
-  };
-
-  // 两侧不允许选同一套模板：选中另一侧已占用的模板时自动互换。
-  const handleCompareSideChange = (side, nextId) => {
-    if (!activeCompare || !nextId) return;
-    const [left, right] = activeCompare;
-    const current = side === 'left' ? left : right;
-    const other = side === 'left' ? right : left;
-    if (nextId === current) return;
-    if (nextId === other) {
-      onCompareChange?.(side === 'left' ? [nextId, current] : [current, nextId]);
-      return;
-    }
-    onCompareChange?.(side === 'left' ? [nextId, right] : [left, nextId]);
-  };
 
   return (
     <section className="template-gallery">
       <div className="template-intro">
         <div>
-          <h3>实时小程序预览</h3>
-          <p>点卡片只是预览：下方会按这套骨架的结构与配色重新渲染，点「就用这套」才会把它换成当前版本。</p>
+          <h3>选择小程序模板</h3>
+          <p>点卡片只是选中候选，点「就用这套」才会把它换成当前版本。</p>
           {/* B4 规则 1：先讲清真实结构有几套，避免把同一结构的两种配色当成两套骨架。 */}
           <p className="template-structure-hint">{coverage.text}</p>
           {statusHint ? <p className="template-intro-hint">{statusHint}</p> : null}
         </div>
-        {compareEnabled && ids.length > 1 ? (
-          <button
-            type="button"
-            className={`template-compare-toggle${activeCompare ? ' is-active' : ''}`}
-            onClick={handleToggleCompare}
-          >
-            <GitCompareArrows size={15} />
-            {activeCompare ? '退出对比' : '并排对比'}
-          </button>
-        ) : null}
+
       </div>
 
       <div className="template-grid">
@@ -187,45 +145,29 @@ export default function TemplateGallery({
         })}
       </div>
 
-      {selected && activeCompare ? (
-        <TemplateCompare
-          viewModelsByTemplateId={viewModelsByTemplateId}
-          leftId={activeCompare[0]}
-          rightId={activeCompare[1]}
-          candidates={list}
-          onChangeLeft={(id) => handleCompareSideChange('left', id)}
-          onChangeRight={(id) => handleCompareSideChange('right', id)}
-          onClose={() => onCompareChange?.(null)}
-        />
-      ) : null}
-
       {selected ? (
-        <div className={`template-detail${activeCompare ? ' is-comparing' : ''}`}>
-          {/* 对比模式已占用 2 个 full 预览，当前选中预览必须让位，避免同屏 3 个。 */}
-          {activeCompare ? null : (
-            <div className="template-detail-preview">
-              <MiniProgramPreview
-                viewModel={viewModelsByTemplateId[selected.id]}
-                size="full"
-              />
+        <div className="template-detail">
+          <div className="template-detail-info">
+            <div className="template-detail-head">
+              <div className="template-detail-title">
+                <span className="template-detail-kicker">
+                  {isPreviewing
+                    ? '已选中（还没换掉当前版本）'
+                    : (statusById[selected.id] ? statusById[selected.id].label : '当前选中')}
+                </span>
+                <h3>{selected.name}</h3>
+              </div>
               <PreviewLaunchButton
                 projectPath={previewProjectPath}
                 viewModel={viewModelsByTemplateId[selected.id]}
                 templateName={selected.name}
                 onPrepareProject={onPrepareProject}
+                className="template-detail-launch"
               />
             </div>
-          )}
-          <div className="template-detail-info">
-            <span className="template-detail-kicker">
-              {isPreviewing
-                ? '预览中（还没换掉当前版本）'
-                : (statusById[selected.id] ? statusById[selected.id].label : '当前选中')}
-            </span>
-            <h3>{selected.name}</h3>
             {isPreviewing ? (
               <p className="template-detail-status">
-                这只是预览，当前使用仍是「{list.find((item) => item.id === selectedId)?.name || '原来的模板'}」。
+                这只是候选，当前使用仍是「{list.find((item) => item.id === selectedId)?.name || '原来的模板'}」。
               </p>
             ) : statusById[selected.id] ? (
               <p className="template-detail-status">{statusById[selected.id].note}</p>
@@ -235,7 +177,7 @@ export default function TemplateGallery({
               {selectedRecipe ? <span>{selectedRecipe}</span> : null}
               {/* 详情区同样不展示裸百分比，改用上面的推荐理由与描述。 */}
             </div>
-            <p className="template-detail-hint">预览可点按手机底部标签，切换首页 / 菜单 / 订单。</p>
+
 
             {/* B5 规则 3：预览与采用分开，采用要一次明确动作。 */}
             {isPreviewing ? (

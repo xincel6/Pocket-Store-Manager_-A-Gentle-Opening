@@ -47,7 +47,9 @@ import {
   selectPresentationState,
   selectAgentChatState,
 } from './state/sessionMachine.mjs';
-import { canConfirmStoreInfo, formatCents } from './domain/agentDraft.mjs';
+import { formatCents, validateAgentDraft } from './domain/agentDraft.mjs';
+import { evaluateStoreInfoGate, menuImageFingerprint } from './domain/storeInfoGate.mjs';
+import { MIN_DISHES } from './domain/storeLimits.mjs';
 import { analyzeComposerInput, createSubmitGuard } from './domain/composerInput.mjs';
 // 项目级 Agent 对话（右侧栏）的纯函数口径：能否发送、本轮路由、安全过程视图。
 // App 只做接线与派发，判断与文案全部来自 domain/agentSidebar.mjs，不在这里另写一套。
@@ -441,7 +443,7 @@ function buildPanelCards(state, tips, imageBusy, previewViewModel) {
           state.agentDraft.category,
           state.agentDraft.businessHours,
           state.agentDraft.fulfillment.dineIn || state.agentDraft.fulfillment.takeaway,
-          state.agentDraft.dishes.length >= 3,
+          state.agentDraft.dishes.length >= MIN_DISHES,
         ].filter(Boolean).length;
         cards.push({
           id: 'agent-intake',
@@ -663,7 +665,6 @@ export default function App() {
   const [storeImagePreviews, setStoreImagePreviews] = useState({});
   const [selectedStoreImageId, setSelectedStoreImageId] = useState(null);
   const [storeImageAnalysis, setStoreImageAnalysis] = useState({ status: 'idle', assetId: null, message: '' });
-  const [menuImageRecognition, setMenuImageRecognition] = useState({ status: 'idle', message: '' });
   // P5c：默认导出位置（主进程给路径，界面负责显示；点按钮才真正写盘）。
   const [defaultTarget, setDefaultTarget] = useState({ status: 'loading', path: '', token: '', message: '' });
   const [onboardingConfirmOpen, setOnboardingConfirmOpen] = useState(false);
@@ -675,8 +676,7 @@ export default function App() {
   const [envGuideBusy, setEnvGuideBusy] = useState(false);
   const envGuideNextRef = useRef(null);
 
-  // 模板并排对比：只在模板页有效，最多 2 个模板 id。
-  const [compareIds, setCompareIds] = useState(null);
+
   // 多模态上传的本地状态：只存在于内存，随请求透传给 agent turn。
   const [agentImages, setAgentImages] = useState({ menu: [], store: [] });
   const [agentImageError, setAgentImageError] = useState(null);
@@ -731,6 +731,15 @@ export default function App() {
 
   const phase = state.phase;
   const meta = PHASE_META[phase];
+  const storeInfoValidation = validateAgentDraft(state.agentDraft);
+  const storeInfoGate = evaluateStoreInfoGate({
+    draft: state.agentDraft,
+    validation: storeInfoValidation,
+    agent: state.agent,
+    menuRecognition: state.agent.menuRecognition,
+    menuImageCount: agentImages.menu.length,
+    menuImageFingerprint: menuImageFingerprint(agentImages.menu),
+  });
   const activeSession = selectActiveSession(state);
   // UX0a-1：统一对话流使用稳定的展示语义 —— revealKey 恒为常量、revealAll 恒为真。
   // 这样 useSequentialReveal 不会因为"新增了一个会话"把 visibleCount 重置成 0：
@@ -1140,7 +1149,7 @@ export default function App() {
 
   useEffect(() => {
     setDraft('');
-    if (phase !== PHASES.TEMPLATE_PICK) setCompareIds(null);
+
   }, [phase]);
 
   // 回到起跑线（新项目/重置）时丢弃上一轮图片与会话级错误，避免把旧图片带进新门店。
@@ -1148,7 +1157,7 @@ export default function App() {
     if (phase !== PHASES.ONBOARDING) return;
     setAgentImages({ menu: [], store: [] });
     setAgentImageError(null);
-    setMenuImageRecognition({ status: 'idle', message: '' });
+    dispatch({ type: 'MENU_RECOGNITION_RESET', imageCount: 0 });
     setRealPreview({ screenshot: null, busy: false, error: null });
   }, [phase, state.project.activeId]);
 
@@ -1156,7 +1165,7 @@ export default function App() {
     setStoreImagePreviews({});
     setSelectedStoreImageId(null);
     setStoreImageAnalysis({ status: 'idle', assetId: null, message: '' });
-    setMenuImageRecognition({ status: 'idle', message: '' });
+    dispatch({ type: 'MENU_RECOGNITION_RESET', imageCount: 0 });
     setScreenRefImageStatus('idle');
   }, [state.project.activeId]);
 
@@ -2157,36 +2166,47 @@ export default function App() {
       : [];
     if (!incoming.length) return;
     setAgentImageError(null);
-    if (kind === 'menu') {
-      setMenuImageRecognition({
-        status: agentImages.menu.length > 0 || menuImageRecognition.status !== 'idle' ? 'replaced' : 'idle',
-        message: '',
-      });
-    }
-    setAgentImages((prev) => {
-      const current = Array.isArray(prev[kind]) ? prev[kind] : [];
-      const limit = kind === 'store' ? 1 : 2;
-      const seen = new Set(current.map((item) => item.id));
-      const merged = [...current];
-      incoming.forEach((item) => {
-        if (seen.has(item.id)) return;
-        seen.add(item.id);
-        merged.push(item);
-      });
-      return { ...prev, [kind]: merged.slice(0, limit) };
+    const current = Array.isArray(agentImages[kind]) ? agentImages[kind] : [];
+    const limit = kind === 'menu' ? AGENT_IMAGE_LIMITS.maxMenuImages : AGENT_IMAGE_LIMITS.maxStoreImages;
+    const seen = new Set(current.map((item) => item.id));
+    const merged = [...current];
+    incoming.forEach((item) => {
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      merged.push(item);
     });
+    const next = merged.slice(0, limit);
+    setAgentImages((prev) => ({ ...prev, [kind]: next }));
+
+    if (kind !== 'menu') return;
+    const fingerprint = menuImageFingerprint(next);
+    dispatch({
+      type: 'MENU_RECOGNITION_RESET',
+      imageCount: next.length,
+      fingerprint,
+      message: next.length ? '菜单图片已更新，正在自动识别。' : '',
+    });
+    // 显式传入合并后的图片，避免 React 状态尚未刷新时读到上一次的数组。
+    void handleRecognizeMenuImages(next);
   };
 
   const handleVisionImageRemove = (kind, id) => {
     setAgentImageError(null);
-    if (kind === 'menu') {
-      const remaining = agentImages.menu.filter((item) => item.id !== id).length;
-      setMenuImageRecognition({ status: remaining > 0 ? 'replaced' : 'idle', message: '' });
-    }
+    const remaining = kind === 'menu'
+      ? agentImages.menu.filter((item) => item.id !== id)
+      : agentImages.store;
     setAgentImages((prev) => ({
       ...prev,
       [kind]: (Array.isArray(prev[kind]) ? prev[kind] : []).filter((item) => item.id !== id),
     }));
+    if (kind === 'menu') {
+      dispatch({
+        type: 'MENU_RECOGNITION_RESET',
+        imageCount: remaining.length,
+        fingerprint: menuImageFingerprint(remaining),
+        message: remaining.length ? '菜单图片已更换，请重新识别或选择跳过。' : '',
+      });
+    }
   };
 
   const handleOpenPreviewProject = async () => {
@@ -2454,6 +2474,7 @@ export default function App() {
     // 侧栏本轮附件：显式传入时只发这些图片，不与中间上传区的图片混在一起。
     images: explicitImages = null,
     requireVision = false,
+    menuImageFingerprint: requestedMenuFingerprint = '',
     origin = AGENT_CHAT_ORIGINS.MAIN,
     // 统一会话的菜单识别在任意阶段都可用；主输入框仍只在资料阶段可用。
     allowAnyPhase = false,
@@ -2504,27 +2525,6 @@ export default function App() {
       imageCount: frozenImageCount,
       transportMode: describeAgentTransport().mode,
     });
-    // 直连 DeepSeek 只接管纯文字的资料整理；带图片的单轮识别要由本机模型服务处理。
-    if (frozenImageCount > 0 && describeAgentTransport().mode === 'direct') {
-      const error = {
-        code: 'AGENT_VISION_UNAVAILABLE',
-        message: '当前是直连 DeepSeek 模式，图片识别需要「本机服务」通道。可以到「设置与模型」切换通道，或先去掉图片、用文字描述菜品。',
-        retryable: false,
-      };
-      dispatch({ type: 'AGENT_TURN_FAILURE', requestId, error });
-      if (fromSidebar) {
-        dispatch({
-          type: 'AGENT_CHAT_FAILURE',
-          projectId: chatProjectId,
-          requestId: chatRequestId,
-          phase: chatPhase,
-          error,
-        });
-      }
-      agentBusy.current = false;
-      if (fromSidebar) agentChatBusy.current = false;
-      return null;
-    }
     if (fromSidebar) {
       dispatch(retry
         // 重试只重放上一轮原话，不重复追加用户消息。
@@ -2547,6 +2547,36 @@ export default function App() {
         draftRevision: frozenRevision,
         origin: fromSidebar ? AGENT_CHAT_ORIGINS.SIDEBAR : AGENT_CHAT_ORIGINS.MAIN,
       });
+    if (requestedMenuFingerprint) {
+      dispatch({
+        type: 'MENU_RECOGNITION_START',
+        requestId,
+        fingerprint: requestedMenuFingerprint,
+        imageCount: frozenImageCount,
+        draftRevision: frozenRevision,
+      });
+    }
+    // 直连 DeepSeek 只接管纯文字的资料整理；带图片的单轮识别要由本机模型服务处理。
+    if (frozenImageCount > 0 && describeAgentTransport().mode === 'direct') {
+      const error = {
+        code: 'AGENT_VISION_UNAVAILABLE',
+        message: '当前是直连 DeepSeek 模式，图片识别需要「本机服务」通道。可以到「设置与模型」切换通道，或先去掉图片、用文字描述菜品。',
+        retryable: false,
+      };
+      dispatch({ type: 'AGENT_TURN_FAILURE', requestId, error });
+      if (fromSidebar) {
+        dispatch({
+          type: 'AGENT_CHAT_FAILURE',
+          projectId: chatProjectId,
+          requestId: chatRequestId,
+          phase: chatPhase,
+          error,
+        });
+      }
+      agentBusy.current = false;
+      if (fromSidebar) agentChatBusy.current = false;
+      return null;
+    }
     try {
       const result = isAgentRunRoute(route)
         ? await requestAgentRun({ utterance: text, draft: frozenDraft, requestId })
@@ -2582,6 +2612,7 @@ export default function App() {
         requestId,
         draftRevision: frozenRevision,
         imagesAddedDuringRequest,
+        menuImageFingerprint: requestedMenuFingerprint,
         origin: fromSidebar ? AGENT_CHAT_ORIGINS.SIDEBAR : AGENT_CHAT_ORIGINS.MAIN,
       });
       if (fromSidebar) {
@@ -2628,23 +2659,29 @@ export default function App() {
     }
   };
 
-  const handleRecognizeMenuImages = async () => {
-    if (!agentImages.menu.length) {
-      setMenuImageRecognition({ status: 'needs_input', message: '请先上传菜单图片。' });
-      return;
-    }
-    setMenuImageRecognition({ status: 'recognizing', message: '' });
-    const result = await handleAgentTurn(
+  const handleRecognizeMenuImages = async (explicitMenuImages = null) => {
+    const menuImages = Array.isArray(explicitMenuImages)
+      ? explicitMenuImages
+      : agentImages.menu;
+    if (!menuImages.length) return null;
+    return handleAgentTurn(
       '请只识别已上传的菜单图片，把菜名、价格和描述回写到菜品资料；不要参考门店环境图，不要修改页面布局。',
-      { imageKinds: ['menu'], requireVision: true },
+      {
+        images: menuImages,
+        imageKinds: ['menu'],
+        requireVision: true,
+        menuImageFingerprint: menuImageFingerprint(menuImages),
+      },
     );
-    if (!result) {
-      setMenuImageRecognition({ status: 'failed', message: '识别没有完成，图片已保留，可以直接重试。' });
-    } else if (result.vision?.analyzed !== true) {
-      setMenuImageRecognition({ status: 'failed', message: '当前图片识别服务没有真正读取菜单图片，未回写识别结果。请检查模型配置后重试。' });
-    } else {
-      setMenuImageRecognition({ status: 'written_back', message: '菜单识别结果已回写，请逐项核对。' });
-    }
+  };
+
+  const handleSkipMenuRecognition = () => {
+    if (!agentImages.menu.length) return;
+    dispatch({
+      type: 'MENU_RECOGNITION_SKIPPED',
+      imageCount: agentImages.menu.length,
+      fingerprint: menuImageFingerprint(agentImages.menu),
+    });
   };
 
   const handleAgentRetry = () => {
@@ -4865,8 +4902,7 @@ export default function App() {
               presentation={presentationState}
               onRevise={handleTemplateReviseSubmit}
               onClearReviseError={() => dispatch({ type: 'TEMPLATE_REVISE_CLEAR' })}
-              compareIds={compareIds}
-              onCompareChange={setCompareIds}
+
               mockRevise={templateReviseTransport.mock}
               previewProjectPath={null}
               onPrepareProject={handlePreparePreviewProject}
@@ -4877,14 +4913,8 @@ export default function App() {
         );
       case PHASES.STORE_INFO: {
         const agent = state.agent;
-        // 是否可「资料无误，继续」只看资料本身，不看可能滞后的 agent.status（见 canConfirmStoreInfo 注释）。
-        const canConfirm = canConfirmStoreInfo(agent.status, agent.missingFields.length, agent.errors.length);
         const confirmed = agent.status === 'confirmed';
-        const validation = {
-          missingFields: agent.missingFields,
-          errors: agent.errors,
-          readyForReview: canConfirm,
-        };
+        const validation = storeInfoValidation;
         const draftDisabled = agent.status === 'requesting' || confirmed;
         const environmentStatusLabels = {
           idle: '待识别',
@@ -4962,10 +4992,11 @@ export default function App() {
               busy={agent.status === 'requesting'}
               disabled={confirmed}
               error={agentImageError}
-              recognition={menuImageRecognition}
+              recognition={agent.menuRecognition}
               onAdd={handleVisionImagesAdd}
               onRemove={handleVisionImageRemove}
               onRecognize={handleRecognizeMenuImages}
+              onSkipRecognition={handleSkipMenuRecognition}
             />
           </>
         );
@@ -5226,6 +5257,10 @@ case PHASES.DEPLOY: {
   const agentWaitingHint = selectAgentWaitingHint({
     phase,
     agent: state.agent,
+    draft: state.agentDraft,
+    menuRecognition: state.agent.menuRecognition,
+    menuImageCount: agentImages.menu.length,
+    menuImageFingerprint: menuImageFingerprint(agentImages.menu),
     build: state.build,
     presentation: presentationState,
     // 参考图候选「等用户采用」和导出前体检「等用户处理」也是真实等待态，统一走同一张提示卡。
@@ -5511,9 +5546,9 @@ case PHASES.DEPLOY: {
                     <StoreInfoActionBar
                       status={state.agent.status}
                       dishCount={state.agentDraft.dishes.length}
-                      missingCount={state.agent.missingFields.length}
-                      errorCount={state.agent.errors.length}
-
+                      canConfirm={storeInfoGate.canConfirm}
+                      pendingCount={storeInfoGate.pendingCount}
+                      blockingMessage={storeInfoGate.blockingMessage}
                       onConfirm={handleAgentConfirm}
                     />
                   </div>

@@ -723,223 +723,6 @@
   min-width: 0;
 }
 
-.template-compare-toggle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 15px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--accent-ring);
-  background: var(--bg-elev);
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
-  transition: background 0.18s var(--ease-soft), color 0.18s var(--ease-soft), transform 0.18s var(--ease-soft), box-shadow 0.18s var(--ease-soft);
-}
-
-.template-compare-toggle:hover {
-  background: var(--accent-soft);
-  transform: translateY(-1px);
-}
-
-.template-compare-toggle.is-active {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--accent-ink);
-  box-shadow: var(--shadow-accent);
-}
-
-/* —— 对比区 —— */
-
-.template-gallery .template-compare {
-  display: grid;
-  gap: 14px;
-  padding: 18px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--line);
-  background:
-    radial-gradient(120% 130% at 0% 0%, rgba(109, 94, 252, 0.1), transparent 62%),
-    var(--bg-elev);
-  box-shadow: var(--shadow);
-  animation: fade-rise 0.35s var(--ease-soft) both;
-}
-
-.template-compare-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.template-compare-heading {
-  min-width: 0;
-}
-
-.template-compare-kicker {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--accent);
-}
-
-.template-compare-heading h3 {
-  margin: 4px 0 3px;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-
-.template-compare-heading p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.65;
-  color: var(--muted);
-}
-
-.template-compare-close {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line);
-  background: var(--bg-elev);
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
-  transition: border-color 0.18s var(--ease-soft), color 0.18s var(--ease-soft), background 0.18s var(--ease-soft);
-}
-
-.template-compare-close:hover {
-  border-color: var(--accent-ring);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.template-compare-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.template-compare-card {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding: 13px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line-soft);
-  background: var(--bg);
-}
-
-.template-compare-card.is-a {
-  border-top: 3px solid var(--accent);
-}
-
-.template-compare-card.is-b {
-  border-top: 3px solid var(--success);
-}
-
-.template-compare-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.template-compare-pill {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent-ink);
-}
-
-.template-compare-pill.is-a {
-  background: var(--accent);
-}
-
-.template-compare-pill.is-b {
-  background: var(--success);
-}
-
-.template-compare-select {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--line);
-  background: var(--bg-elev);
-  color: var(--ink-soft);
-  font-size: 12.5px;
-  font-weight: 600;
-  outline: none;
-}
-
-.template-compare-select:focus {
-  border-color: var(--accent-ring);
-  box-shadow: 0 0 0 3px rgba(109, 94, 252, 0.1);
-}
-
-.template-compare-score {
-  flex: none;
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-.template-compare-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-}
-
-.template-compare-title h4 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.template-compare-title span {
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-sunken);
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.template-compare-stage {
-  display: flex;
-  justify-content: center;
-  padding: 6px 0 2px;
-}
-
-.template-compare-summary {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.65;
-  color: var(--muted);
-}
-
-.template-gallery .template-detail.is-comparing {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 /* —— 对话修改面板（深色）—— */
 
 .template-gallery .template-revise {
@@ -1360,13 +1143,9 @@
   flex: none;
   color: rgba(255, 255, 255, 0.35);
 }
-/* —— 响应式：窄窗口下对比模式上下堆叠 —— */
+/* —— 响应式：窄窗口下修改表单纵向排列 —— */
 
 @media (max-width: 1180px) {
-  .template-gallery .template-compare-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .template-gallery .template-revise-form {
     flex-direction: column;
   }
@@ -1377,19 +1156,6 @@
 }
 
 @media (max-width: 820px) {
-  .template-compare-head {
-    flex-direction: column;
-  }
-
-  .template-compare-close {
-    align-self: flex-start;
-  }
-
-  .template-compare-toggle {
-    width: 100%;
-    justify-content: center;
-  }
-
   .template-revise-head {
     flex-direction: column;
   }
@@ -1769,6 +1535,111 @@
 .template-gallery .template-revise-echo,
 .template-gallery .template-revise-status,
 .template-gallery .template-revise-hint { color: var(--ink-soft); }
+
+/* 结果面板文字统一加深：标签、路径、色值、撤销按钮都不能发白。 */
+.template-gallery .template-revise-echo {
+  background: var(--bg-sunken);
+  color: var(--ink);
+}
+.template-gallery .template-revise-echo b { color: var(--ink-soft); }
+.template-gallery .template-revise-echo em {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.template-gallery .template-revise-status { color: var(--ink); }
+.template-gallery .template-revise-undo {
+  border-color: var(--line);
+  color: var(--ink-soft);
+}
+.template-gallery .template-revise-undo:hover {
+  border-color: var(--accent-ring);
+  color: var(--accent-strong);
+}
+.template-gallery .template-revise-changes {
+  background: var(--bg-sunken);
+  border-color: var(--line);
+}
+.template-gallery .template-revise-changes-head { color: var(--accent-strong); }
+.template-gallery .template-revise-changes.is-stale .template-revise-changes-head { color: var(--warn); }
+.template-gallery .template-revise-change { border-top-color: var(--line); }
+.template-gallery .template-revise-change-label {
+  color: var(--ink);
+  font-size: 12px;
+}
+.template-gallery .template-revise-change-path {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.template-gallery .template-revise-change-values del { color: var(--muted); }
+.template-gallery .template-revise-change-values ins {
+  color: #1f7a4d;
+  font-weight: 600;
+}
+.template-gallery .template-revise-change-values svg { color: var(--faint); }
+
+/* 2026-12-02：修改面板底部组件拉开间距，模式按钮与应用按钮统一用深紫，避免浅色看不清。 */
+.template-gallery .template-revise {
+  gap: 18px;
+  padding: 18px 20px 20px;
+}
+
+.template-gallery .template-revise-modes {
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.template-gallery .template-revise-form {
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.template-gallery .template-revise-hint { margin-top: 4px; }
+
+.template-gallery .template-revise-kicker { color: var(--accent-strong); }
+
+.template-gallery .template-revise-mode {
+  padding: 7px 14px;
+  border: 1px solid var(--accent-strong);
+  background: var(--bg-elev);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.template-gallery .template-revise-mode:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+}
+
+.template-gallery .template-revise-mode.is-active {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #ffffff;
+}
+
+.template-gallery .template-revise-mock {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.template-gallery .template-revise-button {
+  background: var(--accent-strong);
+  border: 1px solid var(--accent-strong);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.template-gallery .template-revise-button:hover:not(:disabled) { filter: brightness(1.08); }
+
+.template-gallery .template-revise-button:disabled {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #ffffff;
+  opacity: 1;
+  cursor: not-allowed;
+}
 
 /* ── 本轮 UI 修复 2：满意度条与详情按钮不竖排、不挤压 ── */
 .template-gallery .satisfy-prompt {

@@ -116,3 +116,10 @@ test('底部输入区常驻预览入口且状态可反馈、可重新检测', ()
   assert.match(css, /\.preview-dock-btn/);
   assert.match(css, /\.preview-dock-note\.is-ok/);
 });
+test('模板页预览按钮：进入清单或成功打开后不常驻提示，只有打不开才提示', () => {
+  const component = read('src/components/preview/PreviewLaunchButton.jsx');
+  assert.match(component, /prepared && prepared\.code === 'ENV_GUIDE_OPENED'/);
+  assert.match(component, /if \(result && result\.ok\) \{[\s\S]{0,200}setNotice\(null\);/);
+  assert.doesNotMatch(component, /已请求微信开发者工具打开工程/, '成功打开后不再保留常驻文案');
+  assert.match(component, /tone: 'warn'/, '真正打不开时仍要显示失败原因');
+});

@@ -66,9 +66,29 @@ describe('受控导入 DTO/纯函数校验', () => {
     expect(joinBusinessHours([{ start: '10:00', end: '14:00' }, { start: '17:00', end: '21:00' }])).toBe('10:00-14:00,17:00-21:00');
   });
 
-  it('数量边界：菜品 3–5、分类 ≤3、桌号 ≤20', () => {
-    expect(validateImportPayload(payload({ products: payload().products.slice(0, 2) }))).toMatchObject({ code: 'VALIDATION_ERROR' });
+  it('数量边界：菜品 1–8、分类 ≤3、桌号 ≤20', () => {
+    const productsOfCount = (count: number) => Array.from({ length: count }, (_, index) => ({
+      draftId: `dish-${index + 1}`,
+      categoryDraftId: 'cat-1',
+      name: `菜品${index + 1}`,
+      priceCents: 100 + index,
+      available: true,
+    }));
+    expect(validateImportPayload(payload({ products: productsOfCount(1) }))).toEqual({ ok: true });
+    expect(validateImportPayload(payload({ products: productsOfCount(2) }))).toEqual({ ok: true });
+    expect(validateImportPayload(payload({ products: productsOfCount(8) }))).toEqual({ ok: true });
+    expect(validateImportPayload(payload({ products: productsOfCount(0) }))).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: expect.stringContaining('1–8 道'),
+    });
+    expect(validateImportPayload(payload({ products: productsOfCount(9) }))).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: expect.stringContaining('1–8 道'),
+    });
     expect(validateImportPayload(payload({ categories: Array.from({ length: 4 }, (_, index) => ({ draftId: `c${index}`, name: `分类${index}` })) }))).toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(validateImportPayload(payload({
+      tables: Array.from({ length: 21 }, (_, index) => ({ draftId: `t${index}`, name: `T${index}` })),
+    }))).toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
   it('请求内重名与非法 draftId', () => {

@@ -46,6 +46,11 @@ export default function PreviewLaunchButton({
         setNotice({ tone: 'info', text: '正在按当前定制需求生成预览工程…' });
         const prepared = await onPrepareProject();
         if (!prepared || !prepared.ok) {
+          // 打开环境检查清单不是失败：清单本身会说明原因，按钮下不再常驻提示。
+          if (prepared && prepared.code === 'ENV_GUIDE_OPENED') {
+            setNotice(null);
+            return;
+          }
           setNotice({ tone: 'warn', text: (prepared && prepared.message) || '未能生成预览工程。' });
           return;
         }
@@ -59,7 +64,8 @@ export default function PreviewLaunchButton({
       const payload = targetPath ? { projectPath: targetPath } : {};
       const result = await api.openPreviewDevtools(payload);
       if (result && result.ok) {
-        setNotice({ tone: 'ok', text: result.message || '已请求微信开发者工具打开工程。' });
+        // 成功打开后不保留任何常驻提示；只有打不开时才显示原因。
+        setNotice(null);
       } else {
         setNotice({ tone: 'warn', text: (result && result.message) || '未能调起微信开发者工具。' });
       }

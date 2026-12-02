@@ -351,10 +351,10 @@ test('B5 模板卡：点卡片只预览，「就用这套」才换当前使用',
   assert.match(source, /就用这套/);
   assert.match(source, /onSelect\?\.\(selected\.id\)/);
   assert.match(source, /setPreviewId\(null\)/);
-  // 文案要说清「预览不等于已采用」。
-  assert.match(source, /点卡片只是预览/);
-  assert.match(source, /这只是预览，当前使用仍是/);
-  assert.match(source, /预览中（还没换掉当前版本）/);
+  // 文案要说清「选中候选不等于已采用」。
+  assert.match(source, /点卡片只是选中候选/);
+  assert.match(source, /这只是候选，当前使用仍是/);
+  assert.match(source, /已选中（还没换掉当前版本）/);
   // 满意度打分只对「当前版本」有意义，预览态下不要误当成评价当前版本。
   assert.match(source, /disabled=\{!selectedId \|\| refining \|\| isPreviewing\}/);
   const app = fs.readFileSync(path.join(REPO, 'src', 'App.jsx'), 'utf8');

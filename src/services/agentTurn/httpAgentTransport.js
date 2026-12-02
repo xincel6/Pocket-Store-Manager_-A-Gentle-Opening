@@ -7,6 +7,7 @@ import {
   createAgentTurnError,
   normalizeAgentTurnError,
 } from './agentTurnError.js';
+import { MAX_DISHES } from '../../domain/storeLimits.mjs';
 
 const ALLOWED_STATUS = new Set(['collecting', 'reviewing']);
 
@@ -86,7 +87,7 @@ function validateResponseShape(body, contractVersion) {
   assertShape(typeof draft.businessHours === 'string', '草稿营业时间格式不合法。');
   assertShape(isPlainObject(draft.fulfillment), '草稿取餐方式格式不合法。');
   assertShape(typeof draft.fulfillment.dineIn === 'boolean' && typeof draft.fulfillment.takeaway === 'boolean', '草稿取餐方式类型不合法。');
-  assertShape(Array.isArray(draft.dishes) && draft.dishes.length <= 5, '草稿菜品数量越界。');
+  assertShape(Array.isArray(draft.dishes) && draft.dishes.length <= MAX_DISHES, '草稿菜品数量越界。');
   for (const dish of draft.dishes) {
     assertShape(isPlainObject(dish), '菜品格式不合法。');
     assertShape(typeof dish.id === 'string' && dish.id.length > 0 && dish.id.length <= 32, '菜品 id 格式不合法。');

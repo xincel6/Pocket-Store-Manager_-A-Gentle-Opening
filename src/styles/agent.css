@@ -1327,6 +1327,15 @@
   text-overflow: ellipsis;
 }
 
+.agent-action-reason {
+  min-width: 0;
+  overflow: hidden;
+  color: #a3483f;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .agent-action-count {
   flex: none;
   padding: 2px 8px;
@@ -1541,6 +1550,26 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.agent-image-skip {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agent-image-skip:hover:not(:disabled) {
+  color: var(--ink-soft);
+}
+
+.agent-image-skip:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .agent-image-recognize {

@@ -1095,29 +1095,61 @@
 .preview-dock-config-actions button:disabled {
   opacity: 0.6;
   cursor: default;
-}/* ── 本轮 UI 修复：模板详情两栏按容器宽度换行，不再互相挤压 ── */
+}/* ── 模板详情：单列纵向排列，标题在左、预览按钮在右上空白处 ── */
 .template-gallery .template-detail {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 20px;
-}
-
-.template-gallery .template-detail-preview {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
 }
 
 .template-gallery .template-detail-info {
-  flex: 1 1 300px;
-  min-width: 300px;
+  flex: none;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 1024px) {
-  .template-gallery .template-detail-info {
-    flex-basis: 100%;
-    min-width: 0;
-  }
+.template-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+}
+
+.template-detail-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.template-gallery .template-detail-launch {
+  flex: none;
+  align-items: flex-end;
+  margin: 0 0 0 auto;
+}
+
+.template-gallery .template-detail-launch .preview-launch-btn {
+  padding: 10px 18px;
+  border: 1px solid var(--accent-strong);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--accent-strong);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgba(90, 72, 240, 0.22);
+}
+
+.template-gallery .template-detail-launch .preview-launch-btn:hover:not(:disabled) {
+  background: var(--accent-strong);
+  color: #ffffff;
+  filter: brightness(1.08);
+}
+
+.template-gallery .template-detail-launch .preview-launch-note {
+  max-width: 260px;
+  text-align: right;
 }

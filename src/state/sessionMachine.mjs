@@ -58,6 +58,11 @@ import {
   fromDocument,
 } from '../domain/projectSnapshot.mjs';
 import { MAX_DISHES } from '../domain/storeLimits.mjs';
+import {
+  MENU_RECOGNITION_STATUS,
+  createInitialMenuRecognition,
+  evaluateStoreInfoGate,
+} from '../domain/storeInfoGate.mjs';
 import { describeAppliedChanges } from '../domain/appAssistantProposal.mjs';
 import { buildProjectContextSnapshot } from '../domain/projectAgentContext.mjs';
 import {
@@ -265,6 +270,8 @@ function createInitialAgentSlice() {
     staleDraftNotice: null,
     // 请求期间新增图片等一次性提示。
     hint: null,
+    // 菜单图识别是资料确认门禁的一部分；只保存图片身份，不保存图片内容。
+    menuRecognition: createInitialMenuRecognition(),
     // W3：本轮过程卡视图模型（唯一主卡）+ 历史轮次摘要（默认折叠）。
     process: null,
     processHistory: [],
@@ -395,6 +402,14 @@ function validationStatus(status, validation) {
 function withValidatedDraft(state, draft) {
   const normalized = normalizeAgentDraft(draft);
   const validation = validateAgentDraft(normalized);
+  const recognition = state.agent.menuRecognition ?? createInitialMenuRecognition();
+  const menuRecognition = recognition.status === MENU_RECOGNITION_STATUS.RECOGNIZING
+    ? {
+      ...recognition,
+      status: MENU_RECOGNITION_STATUS.NEEDS_INPUT,
+      message: '识别期间资料发生了改动，识别结果不会覆盖当前草稿；请重新识别或选择跳过。',
+    }
+    : recognition;
   return {
     ...state,
     agentDraft: normalized,
@@ -408,6 +423,7 @@ function withValidatedDraft(state, draft) {
       draftRevision: state.agent.draftRevision + 1,
       staleDraftNotice: null,
       hint: null,
+      menuRecognition,
     },
   };
 }
@@ -1794,6 +1810,89 @@ function baseReducer(state, action) {
     case 'SCREEN_REF_RESET':
       return { ...state, screenRef: createInitialScreenRefSlice() };
 
+    case 'MENU_RECOGNITION_RESET': {
+      const imageCount = Number.isInteger(action.imageCount) ? Math.max(0, action.imageCount) : 0;
+      return {
+        ...state,
+        agent: {
+          ...state.agent,
+          menuRecognition: {
+            ...createInitialMenuRecognition(),
+            status: action.status === MENU_RECOGNITION_STATUS.REPLACED || imageCount > 0
+              ? MENU_RECOGNITION_STATUS.REPLACED
+              : MENU_RECOGNITION_STATUS.IDLE,
+            fingerprint: typeof action.fingerprint === 'string' ? action.fingerprint : '',
+            imageCount,
+            message: typeof action.message === 'string' ? action.message : '',
+          },
+        },
+      };
+    }
+
+    case 'MENU_RECOGNITION_START': {
+      const imageCount = Number.isInteger(action.imageCount) ? Math.max(0, action.imageCount) : 0;
+      if (imageCount === 0) return state;
+      return {
+        ...state,
+        agent: {
+          ...state.agent,
+          menuRecognition: {
+            status: MENU_RECOGNITION_STATUS.RECOGNIZING,
+            fingerprint: typeof action.fingerprint === 'string' ? action.fingerprint : '',
+            requestId: action.requestId ?? null,
+            draftRevision: Number.isInteger(action.draftRevision)
+              ? action.draftRevision
+              : state.agent.draftRevision,
+            imageCount,
+            message: '',
+          },
+        },
+      };
+    }
+
+    case 'MENU_RECOGNITION_FAILED': {
+      const recognition = state.agent.menuRecognition ?? createInitialMenuRecognition();
+      if (recognition.status !== MENU_RECOGNITION_STATUS.RECOGNIZING) return state;
+      if (action.requestId && recognition.requestId && action.requestId !== recognition.requestId) return state;
+      return {
+        ...state,
+        agent: {
+          ...state.agent,
+          menuRecognition: {
+            ...recognition,
+            status: MENU_RECOGNITION_STATUS.FAILED,
+            requestId: null,
+            message: typeof action.message === 'string' && action.message
+              ? action.message
+              : '识别没有完成，图片已保留，可以直接重试。',
+          },
+        },
+      };
+    }
+
+    case 'MENU_RECOGNITION_SKIPPED': {
+      const recognition = state.agent.menuRecognition ?? createInitialMenuRecognition();
+      const imageCount = Number.isInteger(action.imageCount)
+        ? Math.max(0, action.imageCount)
+        : recognition.imageCount;
+      return {
+        ...state,
+        agent: {
+          ...state.agent,
+          menuRecognition: {
+            ...recognition,
+            status: MENU_RECOGNITION_STATUS.SKIPPED,
+            fingerprint: typeof action.fingerprint === 'string'
+              ? action.fingerprint
+              : recognition.fingerprint,
+            requestId: null,
+            imageCount,
+            message: '已跳过菜单识别，将按当前草稿继续。',
+          },
+        },
+      };
+    }
+
     case 'AGENT_TURN_REQUEST': {
       const utterance = String(action.utterance ?? '').trim();
       if (!utterance) return state;
@@ -1861,6 +1960,63 @@ function baseReducer(state, action) {
       };
       const frozenRevision = Number.isInteger(action.draftRevision) ? action.draftRevision : null;
       const revisionChanged = frozenRevision !== null && frozenRevision !== state.agent.draftRevision;
+      const requestedMenuFingerprint = typeof action.menuImageFingerprint === 'string'
+        ? action.menuImageFingerprint
+        : '';
+      const menuRecognitionRequest = requestedMenuFingerprint;
+      const recognition = state.agent.menuRecognition ?? createInitialMenuRecognition();
+      const recognitionIdentityMatches = !menuRecognitionRequest
+        || String(recognition.fingerprint || '') === requestedMenuFingerprint;
+      const menuWriteBackConfirmed = Boolean(menuRecognitionRequest)
+        && action.vision?.analyzed === true;
+
+      // 菜单图已经替换/删除时，旧图片的迟到结果不得写入当前草稿。
+      if (menuRecognitionRequest && !recognitionIdentityMatches) {
+        const currentValidation = validateAgentDraft(state.agentDraft);
+        return {
+          ...state,
+          agent: {
+            ...state.agent,
+            status: currentValidation.readyForReview ? AGENT_STATUS.REVIEWING : AGENT_STATUS.COLLECTING,
+            activeRequestId: null,
+            requestDraftRevision: null,
+            lastError: null,
+            staleDraftNotice: {
+              code: 'MENU_RECOGNITION_STALE',
+              message: '菜单图片已经更换，上一张图片的识别结果没有写入当前草稿。',
+            },
+            hint: null,
+            menuRecognition: {
+              ...recognition,
+              status: MENU_RECOGNITION_STATUS.REPLACED,
+              requestId: null,
+              message: '菜单图片已更换，请重新识别或选择跳过。',
+            },
+          },
+        };
+      }
+      if (menuRecognitionRequest && !menuWriteBackConfirmed) {
+        const currentValidation = validateAgentDraft(state.agentDraft);
+        return {
+          ...state,
+          agent: {
+            ...state.agent,
+            ...runFields,
+            status: currentValidation.readyForReview ? AGENT_STATUS.REVIEWING : AGENT_STATUS.COLLECTING,
+            activeRequestId: null,
+            requestDraftRevision: null,
+            lastError: null,
+            staleDraftNotice: null,
+            hint: null,
+            menuRecognition: {
+              ...recognition,
+              status: MENU_RECOGNITION_STATUS.FAILED,
+              requestId: null,
+              message: '图片识别服务没有真正读取菜单图片，未回写识别结果。',
+            },
+          },
+        };
+      }
 
       // 手改/增删菜品已经推进版本号：保留用户现稿，只提示，不应用服务端草稿。
       if (revisionChanged) {
@@ -1880,6 +2036,14 @@ function baseReducer(state, action) {
               message: '你在等待回复期间改动了资料，已保留你现在的草稿。需要合并服务端的整理结果，可以再发一次这条消息。',
             },
             hint: null,
+            menuRecognition: menuRecognitionRequest
+              ? {
+                ...recognition,
+                status: MENU_RECOGNITION_STATUS.NEEDS_INPUT,
+                requestId: null,
+                message: '识别结果没有覆盖你当前的手改菜品，请重新识别或选择跳过。',
+              }
+              : recognition,
             // 过程卡按真实 trace 展示，但明确草稿没有被应用。
             process: buildProcessView({
               trace: action.trace ?? null,
@@ -1919,6 +2083,19 @@ function baseReducer(state, action) {
           lastError: null,
           simulateFailure: false,
           staleDraftNotice: null,
+          menuRecognition: menuRecognitionRequest
+            ? {
+              ...recognition,
+              status: menuWriteBackConfirmed
+                ? MENU_RECOGNITION_STATUS.WRITTEN_BACK
+                : MENU_RECOGNITION_STATUS.FAILED,
+              requestId: null,
+              draftRevision: state.agent.draftRevision,
+              message: menuWriteBackConfirmed
+                ? '菜单识别结果已回写，请逐项核对。'
+                : '图片识别服务没有真正读取菜单图片，未回写识别结果。',
+            }
+            : recognition,
           hint: action.imagesAddedDuringRequest
             ? {
               code: 'AGENT_IMAGES_PENDING',
@@ -1939,6 +2116,9 @@ function baseReducer(state, action) {
     case 'AGENT_TURN_FAILURE': {
       if (!isCurrentAgentTurnCompletion(state, action)) return state;
       const source = action.error ?? {};
+      const recognition = state.agent.menuRecognition ?? createInitialMenuRecognition();
+      const failedMenuRecognition = recognition.status === MENU_RECOGNITION_STATUS.RECOGNIZING
+        && recognition.requestId === (action.requestId ?? null);
       const lastError = {
         code: source.code ?? 'AGENT_NETWORK',
         message: source.message ?? '请求失败，请重试。',
@@ -1958,6 +2138,14 @@ function baseReducer(state, action) {
           simulateFailure: false,
           staleDraftNotice: null,
           hint: null,
+          menuRecognition: failedMenuRecognition
+            ? {
+              ...recognition,
+              status: MENU_RECOGNITION_STATUS.FAILED,
+              requestId: null,
+              message: lastError.message,
+            }
+            : recognition,
           // 失败态也只用一张主卡：说明这一步没走完，并给出是否可以重试。
           process: buildProcessView({ status: AGENT_STATUS.FAILED, lastError }),
         },
@@ -2261,9 +2449,14 @@ function baseReducer(state, action) {
     }
 
     case 'CONFIRM_AGENT_DRAFT': {
-      if (state.agent.status !== AGENT_STATUS.REVIEWING) return state;
       const validation = validateAgentDraft(state.agentDraft);
-      if (!validation.readyForReview) return state;
+      const gate = evaluateStoreInfoGate({
+        draft: state.agentDraft,
+        validation,
+        agent: state.agent,
+        menuRecognition: state.agent.menuRecognition,
+      });
+      if (!gate.canConfirm) return state;
       const confirmedAtSeq = state.seq;
       const draft = state.agentDraft;
       const withUserMessage = appendMessages(state, state.activeSessionId, [{

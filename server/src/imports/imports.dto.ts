@@ -16,6 +16,11 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import {
+  IMPORT_PRODUCTS_RANGE_MESSAGE,
+  MAX_IMPORT_PRODUCTS,
+  MIN_IMPORT_PRODUCTS,
+} from './import-limits';
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -155,8 +160,8 @@ export class ImportPayloadDto {
   categories!: ImportCategoryDto[];
 
   @IsArray()
-  @ArrayMinSize(3, { message: '菜品必须是 3–5 道' })
-  @ArrayMaxSize(5, { message: '菜品必须是 3–5 道' })
+  @ArrayMinSize(MIN_IMPORT_PRODUCTS, { message: IMPORT_PRODUCTS_RANGE_MESSAGE })
+  @ArrayMaxSize(MAX_IMPORT_PRODUCTS, { message: IMPORT_PRODUCTS_RANGE_MESSAGE })
   @ValidateNested({ each: true })
   @Type(() => ImportProductDto)
   products!: ImportProductDto[];

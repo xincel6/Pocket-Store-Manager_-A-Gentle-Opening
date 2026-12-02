@@ -21,6 +21,7 @@ const STATUS_LABELS = Object.freeze({
   replaced: '重新上传后待识别',
   recognizing: '识别中',
   written_back: '已回写',
+  skipped: '已跳过识别',
   analyzed: '已分析',
   needs_input: '需补充',
   failed: '识别失败',
@@ -59,6 +60,7 @@ export default function VisionImageUploader({
   onAdd,
   onRemove,
   onRecognize,
+  onSkipRecognition,
 }) {
   const menuInputRef = useRef(null);
   const storeInputRef = useRef(null);
@@ -131,7 +133,14 @@ export default function VisionImageUploader({
     const sectionBusy = workingKind === kind;
     const sectionDisabled = isDisabled || (isBusy && !sectionBusy);
     const Icon = config.Icon;
-    const status = recognition?.status || 'idle';
+    const status = kind === 'menu' ? (recognition?.status || 'idle') : 'idle';
+    const canSkipRecognition = kind === 'menu'
+      && list.length > 0
+      && ['failed', 'needs_input', 'replaced'].includes(status)
+      && typeof onSkipRecognition === 'function';
+    const recognizeLabel = status === 'recognizing'
+      ? '正在识别并回写…'
+      : (status === 'written_back' ? '重新识别' : (status === 'failed' ? '重试识别' : '识别菜品并回写'));
 
     return (
       <section
@@ -225,11 +234,21 @@ export default function VisionImageUploader({
               disabled={sectionDisabled || sectionBusy || list.length === 0 || status === 'recognizing'}
               onClick={onRecognize}
             >
-              {status === 'recognizing' ? '正在识别并回写…' : '识别菜品并回写'}
+              {recognizeLabel}
+            </button>
+          ) : null}
+          {canSkipRecognition ? (
+            <button
+              type="button"
+              className="agent-image-skip"
+              disabled={sectionDisabled || sectionBusy}
+              onClick={onSkipRecognition}
+            >
+              不使用该菜单图，按当前资料继续
             </button>
           ) : null}
           {kind === 'menu' && list.length === 0 ? (
-            <span className="agent-image-hint">请先上传菜单图片，再开始识别。</span>
+            <span className="agent-image-hint">上传后自动识别，也可手动重新识别。</span>
           ) : null}
         </div>
       </section>

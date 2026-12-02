@@ -288,8 +288,34 @@ describe('B3 受控导入', () => {
   it('请求校验：菜品数量、重复分类、外送与非法价格', async () => {
     const twoDishes = importPayload({ products: importPayload().products.slice(0, 2) });
     const two = await preview(twoDishes);
-    expect(two.status).toBe(422);
-    expect(two.body.code).toBe('VALIDATION_ERROR');
+    expect(two.status).toBe(201);
+
+    const noDishes = await preview(importPayload({ products: [] }));
+    expect(noDishes.status).toBe(422);
+    expect(noDishes.body.code).toBe('VALIDATION_ERROR');
+    expect(noDishes.body.details.fields).toContain('payload.products');
+    expect(noDishes.body.details.issues).toContainEqual(expect.objectContaining({
+      field: 'payload.products',
+      message: expect.stringContaining('1–8 道'),
+    }));
+
+    const nineDishes = importPayload({
+      products: Array.from({ length: 9 }, (_, index) => ({
+        draftId: `nine-${index}`,
+        categoryDraftId: 'cat-new',
+        name: `九道菜${index}`,
+        priceCents: 100 + index,
+        available: true,
+      })),
+    });
+    const nine = await preview(nineDishes);
+    expect(nine.status).toBe(422);
+    expect(nine.body.code).toBe('VALIDATION_ERROR');
+    expect(nine.body.details.fields).toContain('payload.products');
+    expect(nine.body.details.issues).toContainEqual(expect.objectContaining({
+      field: 'payload.products',
+      message: expect.stringContaining('1–8 道'),
+    }));
 
     const duplicateCategory = importPayload({
       categories: [
@@ -315,11 +341,25 @@ describe('B3 受控导入', () => {
     const price = await preview(badPrice);
     expect(price.status).toBe(422);
     expect(price.body.code).toBe('VALIDATION_ERROR');
+    expect(price.body.details.fields).toContain('payload.products.0.priceCents');
+    expect(price.body.details.issues).toContainEqual(expect.objectContaining({
+      field: 'payload.products.0.priceCents',
+      message: '价格必须大于 0',
+    }));
   });
 
   it('校验失败不产生任何写入', async () => {
     const before = await counts();
-    await preview(importPayload({ products: importPayload().products.slice(0, 2) }));
+    await preview(importPayload({ products: [] }));
+    await preview(importPayload({
+      products: Array.from({ length: 9 }, (_, index) => ({
+        draftId: `no-write-${index}`,
+        categoryDraftId: 'cat-new',
+        name: `不写入${index}`,
+        priceCents: 100 + index,
+        available: true,
+      })),
+    }));
     await preview(importPayload({ delivery: true }));
     expect(await counts()).toEqual(before);
   });

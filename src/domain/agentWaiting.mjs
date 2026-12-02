@@ -20,19 +20,50 @@
  * @param {object} input
  * @param {string} input.phase 当前流程阶段
  * @param {object} [input.agent] 门店资料 Agent 状态（`state.agent`）
+ * @param {object} [input.draft] 当前门店资料草稿
+ * @param {object} [input.menuRecognition] 菜单图片识别状态
+ * @param {number} [input.menuImageCount] 当前菜单图片数量
+ * @param {string} [input.menuImageFingerprint] 当前菜单图片身份
  * @param {object} [input.build] 候选骨架状态（`state.build`）
  * @param {object} [input.presentation] 模板展示/修订状态
  * @param {object} [input.frontend] 候选前端视图模型（`buildFrontendReconstructView` 的返回）
  * @param {object} [input.deploy] 导出/发布状态（`state.deploy`）
  * @returns {{title: string, detail: string, jumpId: string, actionLabel: string}|null}
  */
-export function selectAgentWaitingHint({ phase, agent, build, presentation, frontend, deploy } = {}) {
+export function selectAgentWaitingHint({
+  phase,
+  agent,
+  draft,
+  menuRecognition,
+  menuImageCount,
+  menuImageFingerprint,
+  build,
+  presentation,
+  frontend,
+  deploy,
+} = {}) {
   if (phase === 'store-info') {
     const status = agent && typeof agent === 'object' ? agent.status : null;
     const missing = Array.isArray(agent?.missingFields) ? agent.missingFields.length : 0;
     const errors = Array.isArray(agent?.errors) ? agent.errors.length : 0;
+    const imageCount = Number.isInteger(menuImageCount) ? menuImageCount : 0;
+    const recognition = menuRecognition && typeof menuRecognition === 'object'
+      ? menuRecognition
+      : null;
+    const recognitionMatches = imageCount === 0 || (
+      recognition
+      && Number(recognition.imageCount) === imageCount
+      && String(recognition.fingerprint || '') === String(menuImageFingerprint || '')
+      && ['written_back', 'skipped'].includes(recognition.status)
+    );
     // 只有「资料齐全、正在等确认」才是真的在等用户点按钮。
-    if (status === 'reviewing' && missing === 0 && errors === 0) {
+    if (
+      status === 'reviewing'
+      && missing === 0
+      && errors === 0
+      && recognitionMatches
+      && (!draft || draft?.dishes?.length > 0)
+    ) {
       return {
         title: '等你确认门店资料',
         detail: '资料已齐全，需要你确认后才会继续：点中间对话栏底部的「资料无误，继续」才会写入门店信息。',

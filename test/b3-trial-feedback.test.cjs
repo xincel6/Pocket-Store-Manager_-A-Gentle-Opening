@@ -261,8 +261,6 @@ test('B3-4 不再有裸百分比，降级标签只限定这次候选推荐', () 
   assert.doesNotMatch(gallery, /\{Math\.round\(item\.score\)\}%/, '候选卡不再展示裸百分比');
   assert.doesNotMatch(gallery, /\{Math\.round\(selected\.score\)\}%/, '详情区不再展示裸百分比');
 
-  const compare = read('src/components/flow/TemplateCompare.jsx');
-  assert.doesNotMatch(compare, /\{meta\.score\}%/, '对比条不再展示裸百分比');
 
   const candidatePanel = read('src/components/screenRef/FrontendCandidatePanel.jsx');
   assert.doesNotMatch(candidatePanel, /confidence\}%/, '识别把握不再用裸百分比');

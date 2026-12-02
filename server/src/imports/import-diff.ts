@@ -7,6 +7,12 @@
  * - 请求内重名与数量边界在这里统一拒绝（422）。
  */
 
+import {
+  IMPORT_PRODUCTS_RANGE_MESSAGE,
+  MAX_IMPORT_PRODUCTS,
+  MIN_IMPORT_PRODUCTS,
+} from './import-limits';
+
 export type ImportAction = 'create' | 'update' | 'skip' | 'conflict';
 
 export interface ImportBusinessHour {
@@ -222,8 +228,8 @@ export function validateImportPayload(payload: ImportPayload): ValidationResult 
   if (categories.length > 3) {
     return fail(422, 'VALIDATION_ERROR', '分类最多 3 个。', { field: 'categories' });
   }
-  if (products.length < 3 || products.length > 5) {
-    return fail(422, 'VALIDATION_ERROR', '菜品必须是 3–5 道。', { field: 'products' });
+  if (products.length < MIN_IMPORT_PRODUCTS || products.length > MAX_IMPORT_PRODUCTS) {
+    return fail(422, 'VALIDATION_ERROR', `${IMPORT_PRODUCTS_RANGE_MESSAGE}。`, { field: 'products' });
   }
   if (tables.length > 20) {
     return fail(422, 'VALIDATION_ERROR', '桌号最多 20 个。', { field: 'tables' });
