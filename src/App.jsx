@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { features as catalogFeatures } from './domain/catalog.mjs';
 import { STORE_TYPES, STYLE_PRESETS } from './domain/storeBrief.mjs';
@@ -59,7 +59,14 @@ import {
   isValidChatDraft,
   normalizeChatRun,
 } from './domain/agentSidebar.mjs';
-import { toDocument, fromDocument } from './domain/projectSnapshot.mjs';
+import { toDocument, fromDocument, pickScreenRef } from './domain/projectSnapshot.mjs';
+// C0-B：切项目/关窗时的「最后一轮编辑不许静默丢」判定（纯函数）。
+import {
+  describeQuitBlocked,
+  evaluateFlushOutcome,
+  evaluateProjectSwitch,
+  isExplicitDiscard,
+} from './domain/saveSwitchGuard.mjs';
 import { buildProposalApplyPlan } from './domain/appAssistantProposal.mjs';
 import { requestAppAssistant } from './services/appAssistant/appAssistantService.js';
 import { executeAppAssistantActions, selectUnexecutedActions, APP_ASSISTANT_ACTION_HANDLERS } from './services/appAssistant/actionExecutor.js';
@@ -169,6 +176,7 @@ import ProjectWorkbench from './components/workbench/ProjectWorkbench.jsx';
 import SettingsPanel from './components/settings/SettingsPanel.jsx';
 import PreflightPanel from './components/deploy/PreflightPanel.jsx';
 import ExportReviewCard from './components/deploy/ExportReviewCard.jsx';
+import CloudExportPanel from './components/deploy/CloudExportPanel.jsx';
 import HandoffWizard from './components/deploy/HandoffWizard.jsx';
 
 const FEATURE_GROUPS = [...new Set(catalogFeatures.map((feature) => feature.group))];
@@ -658,6 +666,17 @@ export default function App() {
     success: null,
   });
   const posterGenSeq = useRef(0);
+  // C0-B：异步副作用落地前要能读到「此刻在哪个项目」。
+  // 每次渲染同步一次（纯赋值，不触发渲染），比 state 闭包可靠。
+  const cloudExportApi = typeof window === 'undefined' ? null : window.smartStore?.cloudExport;
+  const cloudLocalId = state.project.pendingOpenId ? null : state.project.activeId ?? null;
+  useLayoutEffect(() => {
+    void cloudExportApi?.scope({ localId: cloudLocalId }).catch(() => {});
+  }, [cloudExportApi, cloudLocalId]);
+  const activeProjectIdRef = useRef(state.project.activeId ?? null);
+  activeProjectIdRef.current = state.project.activeId ?? null;
+  // C0-B：上一次因「保存失败」被拦下的切换目标。再点同一个目标 = 明确放弃。
+  const blockedSwitchRef = useRef(null);
   const posterPromptLoaded = useRef('');
   const [draftEditorOpen, setDraftEditorOpen] = useState(false);
   const [thumbnails, setThumbnails] = useState({});
@@ -718,6 +737,18 @@ export default function App() {
   const screenRefBusy = useRef(false);
   // 侧栏自动编排遇到发图确认时保留同一次 run，确认后继续，不重复写回资料。
   const frontendAutomationPending = useRef(null);
+  const [candidateDialogProject, setCandidateDialogProject] = useState(null);
+  const frontendScope = useRef(null);
+  const frontendLive = useRef(null);
+  frontendLive.current = { state: frontendState, projectId: cloudLocalId, image: state.screenRef.image };
+  const currentRun = (projectId, runId, revision) => {
+    const live = frontendLive.current;
+    return projectId === live.projectId && frontendScope.current === runId
+      && live.state.runId === runId && live.state.revision === revision && !live.state.cancelRequested;
+  };
+  const pickSequence = useRef(0);
+  const projectOpenSequence = useRef(0);
+  const referenceBeforePreview = useRef(null);
   // W4：连续点击/连按回车只放行一次同一段文字，避免重复请求与重复消息。
   const submitGuardRef = useRef(createSubmitGuard());
   // 在途请求期间用户可能新增图片：用 ref 记录最新数量，避免闭包读到旧 state。
@@ -1071,11 +1102,32 @@ export default function App() {
   useEffect(() => {
     const service = projectServiceRef.current;
     return service.onFlushRequest(async () => {
+      // C0-B：flush 结果以前被完全忽略、回执恒为「已保存」，
+      // 于是关窗前保存失败时主进程照样退出，最后一轮编辑静默丢失。
+      let outcome = { status: 'failed', code: 'PROJECT_SAVE_FAILED', message: '保存失败' };
       try {
-        await service.flush();
+        outcome = (await service.flush()) || outcome;
+      } catch (error) {
+        outcome = {
+          status: 'failed',
+          code: 'PROJECT_SAVE_FAILED',
+          message: error instanceof Error ? error.message : '保存失败',
+        };
       } finally {
-        await service.reportFlushDone();
+        await service.reportFlushDone(outcome);
       }
+    });
+  }, []);
+
+  useEffect(() => {
+    const service = projectServiceRef.current;
+    // 主进程按这个回调中止了这次退出：文档还在内存里，让用户选重试还是放弃。
+    return service.onFlushFailed((payload) => {
+      dispatch({
+        type: 'PROJECT_SAVE_FAILED',
+        error: { code: (payload && payload.code) || 'PROJECT_SAVE_FAILED', message: '关窗前保存失败' },
+      });
+      setNotice(describeQuitBlocked(payload));
     });
   }, []);
 
@@ -1096,6 +1148,9 @@ export default function App() {
         appid: state.project.appid,
       },
     );
+    if (referenceBeforePreview.current?.projectId === projectId) {
+      doc.screenRef = pickScreenRef(referenceBeforePreview.current.screenRef);
+    }
     dispatch({ type: 'PROJECT_MARK_DIRTY' });
     let alive = true;
     service.save(projectId, doc).then((result) => {
@@ -1437,8 +1492,34 @@ export default function App() {
   const handleProjectOpen = async (projectId) => {
     const service = projectServiceRef.current;
     if (state.project.activeId && state.project.activeId !== projectId) {
-      await service.flush();
+      // C0-B：切换前必须先确认上一项目的改动真的落了盘。
+      // 以前这里 `await service.flush()` 的结果被直接丢掉，存不上也照样切走，
+      // 最后一轮编辑就这么静默没了。现在存不上就停住，文档留在内存里。
+      const flushed = await service.flush();
+      const decision = evaluateProjectSwitch({
+        flushResult: flushed,
+        activeProjectId: state.project.activeId,
+        targetProjectId: projectId,
+        // 同一目标被拦下一次后再点 = 用户明确放弃（提示里已经说清楚了）。
+        explicitDiscard: isExplicitDiscard(blockedSwitchRef.current, projectId),
+      });
+      if (!decision.allowed) {
+        blockedSwitchRef.current = projectId;
+        dispatch({
+          type: 'PROJECT_SAVE_FAILED',
+          error: { code: decision.code, message: decision.message },
+        });
+        setNotice(decision.notice);
+        return;
+      }
+      blockedSwitchRef.current = null;
+      if (decision.discarded) setNotice(decision.message);
     }
+    frontendScope.current = null;
+    pickSequence.current++;
+    frontendAutomationPending.current = null;
+    setScreenConsentPrompt(null);
+    const openSequence = ++projectOpenSequence.current;
     dispatch({ type: 'PROJECT_OPEN_REQUEST', projectId });
     let result;
     try {
@@ -1446,6 +1527,7 @@ export default function App() {
     } catch (error) {
       result = { status: 'failed', code: 'PROJECT_READ_FAILED', message: error instanceof Error ? error.message : '项目读取失败' };
     }
+    if (openSequence !== projectOpenSequence.current) return;
     if (!result || result.status !== 'ok') {
       dispatch({
         type: 'PROJECT_OPEN_FAILURE',
@@ -1484,6 +1566,9 @@ export default function App() {
     const openedCandidate = hydrated.frontendCandidate && hydrated.frontendCandidate.status !== 'none'
       ? hydrated.frontendCandidate
       : null;
+    referenceBeforePreview.current = null;
+    const hydrationSequence = pickSequence.current;
+    setCandidateDialogProject(null);
     setFrontendCandidateRecord(openedCandidate);
     // 切换项目时清空上一项目的候选构建状态，避免旧候选串到新项目。
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: false });
@@ -1508,9 +1593,11 @@ export default function App() {
           screenRefImage.name || '参考截图',
           screenRefImage.assetId,
         );
+        if (hydrationSequence !== pickSequence.current) return;
         dispatch({ type: 'SCREEN_REF_IMAGE_HYDRATE', image });
         setScreenRefPersisted(true);
       } catch (error) {
+        if (hydrationSequence !== pickSequence.current) return;
         setScreenRefError('已保存的参考截图读取失败，请换一张后重新识别。');
       }
     }
@@ -1530,7 +1617,17 @@ export default function App() {
   const handleProjectCreate = async () => {
     const service = projectServiceRef.current;
     if (state.project.activeId) {
-      await service.flush().catch(() => {});
+      // C0-B：新建项目同样会离开当前项目，别把没存上的改动顺手扔掉。
+      const flushed = await service.flush();
+      const outcome = evaluateFlushOutcome(flushed);
+      if (!outcome.saved) {
+        dispatch({
+          type: 'PROJECT_SAVE_FAILED',
+          error: { code: outcome.code, message: outcome.message },
+        });
+        setNotice(`当前项目的改动还没保存成功（${outcome.message}），所以没有新建项目。请先点「重试保存」。`);
+        return false;
+      }
     }
     let result;
     try {
@@ -1556,6 +1653,11 @@ export default function App() {
       appid: result.appid,
     });
     // 新项目没有候选采用记录：清空上一项目的快照记录与候选构建状态。
+    referenceBeforePreview.current = null;
+    projectOpenSequence.current++;
+    pickSequence.current++;
+    frontendScope.current = null;
+    setCandidateDialogProject(null);
     setFrontendCandidateRecord(null);
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: false });
     return true;
@@ -2840,6 +2942,9 @@ export default function App() {
           proposalId: proposal.proposalId,
           // 带上本轮 requestId：变更卡要锚定到这一轮的助手消息后面。
           requestId,
+          // C0-B：字段批次只允许写回「发起这一轮的那个项目」；
+          // 切项目后晚到的批次在 reducer 里被整批丢弃，不会写进新项目。
+          projectId,
           baseContextRevision: frozenRevision,
           changes: applyPlan.autoChanges,
         }
@@ -2866,7 +2971,16 @@ export default function App() {
           })),
           actions: selectUnexecutedActions(executeAppAssistantActions(proposal.actionRequests, {
             state: frozenState,
-            navigate: (nextPhase) => dispatch({ type: 'PHASE_GOTO', phase: nextPhase }),
+            // C0-B：导航副作用同样要过身份校验。
+            // 之前这里直接 PHASE_GOTO，用户切走项目后晚到的一轮仍会把页面拽到别的阶段；
+            // 现在改成带四元组的 AGENT_TURN_NAVIGATE，不匹配就整条丢弃。
+            navigate: (nextPhase) => dispatch({
+              type: 'AGENT_TURN_NAVIGATE',
+              phase: nextPhase,
+              projectId,
+              requestId,
+              contextRevision: frozenRevision,
+            }),
           })),
         },
         run: normalizeChatRun({
@@ -3028,19 +3142,13 @@ export default function App() {
     setNotice('已撤销本轮修改，门店资料已回到这一轮应用前的值。');
   };
 
-  /** 侧栏统一先进入门店资料阶段，再定位同一个候选面板。 */
+  // Opening a preview must not change the saved editing phase.
   const handleAgentChatOpenCandidates = () => {
-    dispatch({ type: 'PHASE_GOTO', phase: PHASES.STORE_INFO });
-    if (typeof document === 'undefined') return;
-    setTimeout(() => {
-      const node = document.getElementById('frontend-reconstruct-panel');
-      if (!node) {
-        setNotice('已进入「门店资料」阶段，请在参考图区域查看候选进度。');
-        return;
-      }
-      if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'center' });
-      setNotice('已定位到「参考图重构」候选面板。');
-    }, 0);
+    if (phase !== PHASES.STORE_INFO) {
+      setCandidateDialogProject(frontendLive.current.projectId);
+      return;
+    }
+    document.getElementById('frontend-reconstruct-panel')?.scrollIntoView?.({ block: 'center' });
   };
 
   // ---- P3：参考截图 → 识别 → 确认 → 候选模板 ----
@@ -3068,74 +3176,27 @@ export default function App() {
   };
 
   const commitScreenRefImage = async (image) => {
-    const previousAssetId = state.screenRef.image?.assetId || null;
+    if (referenceBeforePreview.current?.projectId !== state.project.activeId) {
+      referenceBeforePreview.current = { projectId: state.project.activeId, screenRef: state.screenRef };
+    }
     setScreenRefImageStatus(state.screenRef.image ? 'replaced' : 'idle');
-    setScreenRefPersisted(Boolean(image.assetId));
+    setScreenRefPersisted(false);
     dispatch({ type: 'SCREEN_REF_IMAGE_SET', image });
-    const service = projectServiceRef.current;
-    const projectId = state.project.activeId;
-    if (previousAssetId && previousAssetId !== image.assetId && projectId && service.mode === 'desktop') {
-      try {
-        const removed = await service.removeAsset(projectId, previousAssetId);
-        if (removed.status !== 'ok') setNotice('新截图已保存，但旧截图资产未能删除，可在项目目录中检查。');
-      } catch (error) {
-        setNotice('新截图已保存，但旧截图资产未能删除，可在项目目录中检查。');
-      }
-    }
   };
 
-  const handleScreenRefPick = async (openFileInput) => {
-    setScreenRefError(null);
-    const service = projectServiceRef.current;
-    if (service.mode !== 'desktop') {
-      setScreenRefPersisted(false);
-      if (typeof openFileInput === 'function') openFileInput();
-      return;
-    }
-    const projectId = state.project.activeId;
-    if (!projectId) {
-      setScreenRefError('请先在工作台新建或打开一个项目，再上传参考截图。');
-      return;
-    }
-    try {
-      const picked = await service.pickImages(1);
-      if (picked.status !== 'ok') {
-        setScreenRefError(picked.message || '选择图片失败，请重试。');
-        return;
-      }
-      const item = Array.isArray(picked.items) ? picked.items[0] : null;
-      if (!item) return;
-      const attached = await service.attachImages(projectId, [item.token]);
-      if (attached.status !== 'ok') {
-        setScreenRefError(attached.message || '保存截图失败，请重试。');
-        return;
-      }
-      const asset = Array.isArray(attached.assets) ? attached.assets[0] : null;
-      if (!asset || !asset.assetId) {
-        setScreenRefError('保存截图失败，请重试。');
-        return;
-      }
-      const read = await service.readAsset(projectId, asset.assetId, 1280);
-      const dataUrl = read && read.status === 'ok' && read.asset ? read.asset.dataUrl : '';
-      const image = await createReferenceImageFromDataUrl(
-        dataUrl,
-        asset.originalName || item.name || '参考截图',
-        asset.assetId,
-      );
-      await commitScreenRefImage(image);
-    } catch (error) {
-      setScreenRefError(error?.message || '上传或压缩截图失败，请重试。');
-    }
-  };
-
-  const handleScreenRefFile = async (file) => {
-    setScreenRefError(null);
+  const handleScreenRefPick = openFileInput => openFileInput?.();
+  const handleScreenRefFile = async file => {
     if (!file) return;
+    const sequence = ++pickSequence.current;
+    const projectId = frontendLive.current.projectId;
+    frontendScope.current = null;
+    const current = () => projectId && projectId === frontendLive.current.projectId && sequence === pickSequence.current;
+    setScreenRefError(null);
     try {
       const image = await createReferenceImage(file);
-      await commitScreenRefImage(image);
+      if (current()) await commitScreenRefImage(image);
     } catch (error) {
-      setScreenRefError(error?.message || '读取或压缩截图失败，请重新选择。');
+      if (current()) setScreenRefError(error?.message || '读取或压缩截图失败，请重新选择。');
     }
   };
 
@@ -3193,7 +3254,10 @@ export default function App() {
     at: new Date().toISOString(),
   });
 
-  const handleScreenRefAdopt = () => dispatch({ type: 'SCREEN_REF_ADOPT' });
+  const handleScreenRefAdopt = () => {
+    referenceBeforePreview.current = null;
+    dispatch({ type: 'SCREEN_REF_ADOPT' });
+  };
   const handleScreenRefDiscard = () => dispatch({ type: 'SCREEN_REF_DISCARD' });
   const handleScreenRefRetry = () => handleScreenRefRecognize();
   const handleScreenRefReset = async () => {
@@ -3243,6 +3307,10 @@ export default function App() {
     setFrontendLocalError(null);
     const runId = createFrontendRunId();
     const revision = frontendState.revision;
+    const projectId = frontendLive.current.projectId;
+    if (!projectId) return;
+    frontendScope.current = runId;
+    pickSequence.current++;
     frontendDispatch({ type: 'FRONTEND_ANALYZE_REQUEST', runId, revision });
     const result = await frontendService.analyze({
       runId,
@@ -3253,6 +3321,7 @@ export default function App() {
       baseTemplate: frontendState.request.baseTemplate,
       consent,
     });
+    if (!currentRun(projectId, runId, revision)) return;
     if (!result.ok) {
       if (result.code === 'FRONTEND_CANCELLED') {
         frontendDispatch({ type: 'FRONTEND_CANCELLED', runId, revision });
@@ -3284,12 +3353,17 @@ export default function App() {
     setFrontendLocalError(null);
     setScreenConsentNotice(null);
     const host = endpointHostOf(state.settings.config && state.settings.config.apiBaseUrl);
+    const projectId = frontendLive.current.projectId;
+    const sequence = ++pickSequence.current;
+    const revision = frontendState.revision;
     const imageDigest = await imageDigestOf(image.dataBase64);
+    if (sequence !== pickSequence.current || revision !== frontendLive.current.state.revision) return;
+    if (!projectId || frontendLive.current.projectId !== projectId || frontendLive.current.image !== image) return;
     const usable = isScreenConsentUsable(screenConsentGrant, { imageDigest, host });
     if (!usable.ok) {
       // 没确认过（或换了图 / 换了接收方 / 超时）：只弹告知，不发任何请求。
       setScreenConsentPrompt({
-        host,
+        host, projectId, image, revision,
         imageDigest,
         notice: describeScreenSendNotice({ image, host }),
       });
@@ -3300,7 +3374,7 @@ export default function App() {
 
   const handleScreenSendConfirm = async () => {
     const prompt = screenConsentPrompt;
-    if (!prompt) return;
+    if (!prompt || prompt.revision !== frontendLive.current.state.revision || prompt.projectId !== frontendLive.current.projectId || prompt.image !== frontendLive.current.image) return;
     const consent = createScreenConsent({ imageDigest: prompt.imageDigest, host: prompt.host });
     setScreenConsentPrompt(null);
     if (!consent) {
@@ -3368,8 +3442,10 @@ export default function App() {
   }
 
   async function runFrontendBuildPipeline({ projectState, projectId, runId, revision, draft, verify = false }) {
+    if (!currentRun(projectId, runId, revision)) return;
     frontendDispatch({ type: 'FRONTEND_BUILD_REQUEST' });
     const context = await prepareFrontendCandidateContext({ projectState, projectId, runId });
+    if (!currentRun(projectId, runId, revision)) return;
     if (!context.ok) {
       frontendDispatch({
         type: 'FRONTEND_BUILD_FAILURE',
@@ -3384,10 +3460,12 @@ export default function App() {
       projectId,
       runId,
       draft,
+      revision, requestId: `fr-${runId}`,
       plan: context.plan,
       storeId: context.storeId,
       backendVersions: context.backendVersions,
     });
+    if (!currentRun(projectId, runId, revision)) return;
     if (!result.ok) {
       if (result.code === 'FRONTEND_CANCELLED') {
         frontendDispatch({ type: 'FRONTEND_CANCELLED', runId, revision });
@@ -3413,6 +3491,7 @@ export default function App() {
       attempt: candidate.attempt,
       appId: resolvePreviewAppId(projectState.project),
     });
+    if (!currentRun(projectId, runId, revision)) return;
     if (!verified.ok) {
       if (verified.code === 'FRONTEND_CANCELLED') {
         frontendDispatch({ type: 'FRONTEND_CANCELLED', runId, revision });
@@ -3466,6 +3545,7 @@ export default function App() {
       baseTemplate,
       consent,
     });
+    if (!currentRun(projectId, runId, revision)) return;
     if (!analyzed.ok) {
       if (analyzed.code === 'FRONTEND_CANCELLED') {
         frontendDispatch({ type: 'FRONTEND_CANCELLED', runId, revision });
@@ -3494,7 +3574,7 @@ export default function App() {
       draft: analyzed.response.draft,
       verify: true,
     });
-    if (completed?.ok && completed?.status === 'PASS') {
+    if (currentRun(projectId, runId, revision) && completed?.ok && completed?.status === 'PASS') {
       setAgentChatImages([]);
       setAgentChatImageError(null);
     }
@@ -3515,6 +3595,8 @@ export default function App() {
     const revision = frontendState.revision + 1;
     const targetPages = frontendState.request.targetPages;
     const baseTemplate = frontendState.request.baseTemplate;
+    frontendScope.current = runId;
+    pickSequence.current++;
     frontendDispatch({
       type: 'FRONTEND_AUTO_REQUEST',
       runId,
@@ -3524,47 +3606,10 @@ export default function App() {
       baseTemplate,
     });
     await commitScreenRefImage(image);
+    if (frontendScope.current !== runId || projectId !== frontendLive.current.projectId) return;
     handleAgentChatOpenCandidates();
 
-    const assistant = await runAppAssistantTurn({
-      text,
-      images: [],
-      retry,
-      preserveAttachments: true,
-    });
-    if (!assistant) {
-      frontendDispatch({
-        type: 'FRONTEND_ANALYZE_FAILURE',
-        runId,
-        revision,
-        error: { code: 'APP_ASSISTANT_FAILED', message: '文字资料没有写回成功，已停止自动候选；图片和文字均已保留。' },
-      });
-      return null;
-    }
-    const proposal = assistant.proposal || {};
-    if (proposal.status === 'needs-input' || proposal.status === 'rejected') {
-      frontendDispatch({
-        type: 'FRONTEND_ANALYZE_FAILURE',
-        runId,
-        revision,
-        error: {
-          code: proposal.status === 'needs-input' ? 'APP_ASSISTANT_NEEDS_INPUT' : 'APP_ASSISTANT_REJECTED',
-          message: proposal.reply || '需要先补充或调整文字要求，再生成候选。',
-        },
-      });
-      return assistant;
-    }
-    const projectState = assistant.projectState;
-    if (!projectState) {
-      frontendDispatch({
-        type: 'FRONTEND_ANALYZE_FAILURE',
-        runId,
-        revision,
-        error: { code: 'APP_ASSISTANT_STATE_MISSING', message: '没有取得资料写回后的项目状态，已停止候选构建。' },
-      });
-      return assistant;
-    }
-
+    const projectState = frontendStateWithCandidate;
     const host = endpointHostOf(state.settings.config && state.settings.config.apiBaseUrl);
     let imageDigest = '';
     try {
@@ -3576,8 +3621,9 @@ export default function App() {
         revision,
         error: { code: 'FRONTEND_IMAGE_INVALID', message: error?.message || '参考图摘要计算失败，请重新选择图片。' },
       });
-      return assistant;
+      return null;
     }
+    if (!currentRun(projectId, runId, revision)) return;
     const usable = isScreenConsentUsable(screenConsentGrant, { imageDigest, host });
     const continuation = {
       projectId,
@@ -3592,12 +3638,12 @@ export default function App() {
     if (!usable.ok) {
       frontendAutomationPending.current = continuation;
       setScreenConsentPrompt({
-        host,
+        host, projectId, image, revision,
         imageDigest,
         notice: describeScreenSendNotice({ image, host }),
       });
       setScreenConsentNotice('确认发送参考图后，会自动继续构建与验证候选，不会自动采用。');
-      return assistant;
+      return null;
     }
     return continueSidebarFrontendAutomation({ ...continuation, consent: screenConsentGrant });
   }
@@ -3663,14 +3709,21 @@ export default function App() {
       frontendDispatch({ type: 'FRONTEND_ADOPT_REQUEST', ...identity, partialConfirmed: false });
       return;
     }
+    const projectId = frontendProjectId();
+    const requestId = `fr-${runId}`;
+    const currentCandidate = () => currentRun(projectId, runId, revision)
+      && frontendLive.current.state.candidate?.candidateId === candidate.candidateId
+      && frontendLive.current.state.candidate?.attempt === candidate.attempt;
+    if (!currentCandidate()) return;
     const confirmed = partialConfirmed === true;
     frontendDispatch({ type: 'FRONTEND_ADOPT_REQUEST', ...identity, partialConfirmed: confirmed });
     const result = await frontendService.adoptCandidate({
       projectId: frontendProjectId(),
       runId,
       attempt: candidate.attempt,
-      partialConfirmed: confirmed,
+      partialConfirmed: confirmed, requestId, revision, candidateId: candidate.candidateId,
     });
+    if (!currentCandidate()) return;
     if (!result.ok) {
       frontendDispatch({
         type: 'FRONTEND_ADOPT_FAILURE',
@@ -3683,7 +3736,6 @@ export default function App() {
     }
     // P5：采用成功 → 立刻把「同一个候选 overlay」写进项目快照（含上一版一层）。
     // Plan 引用用 domain 的 buildPlanFromSession 现算，避免 App 自己拼 Plan。
-    const projectId = frontendProjectId();
     const runtimeStatus = (frontendState.runtimeVerification && frontendState.runtimeVerification.status)
       || (result.adoption && result.adoption.runtimeStatus)
       || 'NOT_RUN';
@@ -3729,6 +3781,7 @@ export default function App() {
         : '候选已记录，但微信运行时 FAIL，已阻止进入继续制作。')
       : '已采用候选前端，但快照记录不完整（缺少 overlay 引用或摘要），导出会被阻断；请重新构建/采用一次。');
     frontendDispatch({ type: 'FRONTEND_ADOPT_SUCCESS', ...identity, adoption: result.adoption });
+    if (canContinue) setCandidateDialogProject(null);
     if (canContinue) dispatch({ type: 'PHASE_GOTO', phase: PHASES.PROMPT_STUDIO });
   };
 
@@ -3756,6 +3809,8 @@ export default function App() {
   const handleFrontendCancel = async () => {
     if (!isFrontendBusy(frontendState)) return;
     const { runId, revision } = frontendState;
+    frontendScope.current = null;
+    pickSequence.current++;
     frontendDispatch({ type: 'FRONTEND_CANCEL_REQUEST', runId, revision });
     const result = await frontendService.cancelRun({ projectId: frontendProjectId(), runId });
     if (result.ok) frontendDispatch({ type: 'FRONTEND_CANCELLED', runId, revision });
@@ -4065,10 +4120,24 @@ export default function App() {
     }
     posterGenSeq.current += 1;
     const seq = posterGenSeq.current;
+    // 迟到的生图结果有两类：被新一轮取代（seq 变了），或用户已经切走项目。
+    // 后者以前只在 UI 之外「悄悄」发生：图落盘到旧项目，卡片和资产却写进新项目。
+    const abortIfStale = () => {
+      if (seq !== posterGenSeq.current) return true;
+      if (activeProjectIdRef.current !== projectId) {
+        setPosterGen((previous) => ({
+          ...previous,
+          busy: false,
+          error: '这张海报已保存在原来那个项目里，但你已切换项目，所以没有写进当前项目',
+        }));
+        return true;
+      }
+      return false;
+    };
     setPosterGen((previous) => ({ ...previous, busy: true, error: '', success: null }));
     try {
       const result = await generatePoster(state.settings.config?.apiBaseUrl, { prompt });
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       if (!result.ok) {
         setPosterGen((previous) => ({ ...previous, busy: false, error: describePosterError(result.code, result.message) }));
         return;
@@ -4079,7 +4148,7 @@ export default function App() {
         provider: result.provider,
         model: result.model,
       });
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       if (saved.status !== 'ok' || !saved.asset || !saved.asset.assetId) {
         setPosterGen((previous) => ({
           ...previous,
@@ -4089,7 +4158,7 @@ export default function App() {
         return;
       }
       const preview = await service.readAsset(projectId, saved.asset.assetId, 720).catch(() => null);
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       if (!preview || preview.status !== 'ok' || !preview.asset || !preview.asset.dataUrl) {
         setPosterGen((previous) => ({ ...previous, busy: false, error: '图片已保存，但预览读取失败，请重新生成' }));
         return;
@@ -4123,7 +4192,7 @@ export default function App() {
       }));
       setNotice('AI 生成的海报已保存到项目');
     } catch (error) {
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       setPosterGen((previous) => ({
         ...previous,
         busy: false,
@@ -4425,6 +4494,31 @@ export default function App() {
           return;
         }
       }
+      // C0-B：正式导出必须显式绑定门店（storeId + 业务数据版本）。
+      // 之前这里既没传 storeId 也没传 backendVersions，Composer 只好回退共享演示店，
+      // 于是「A 店导出、B 店数据」会静默串店。现在缺绑定就直接失败，绝不静默回退。
+      const adoptedForBinding = frontendCandidateRecord && frontendCandidateRecord.status === 'adopted'
+        ? frontendCandidateRecord
+        : null;
+      const deployBindingKey = adoptedForBinding
+        ? `${adoptedForBinding.projectId}:${adoptedForBinding.runId}`
+        : `${state.project.activeId || 'unscoped-project'}:base`;
+      const bound = await prepareProjectPreview({
+        bindingKey: deployBindingKey,
+        agentDraft: state.agentDraft,
+        store: state.store,
+      });
+      if (!bound || bound.status !== 'ok' || !bound.storeId) {
+        const bindingCode = (bound && bound.code) || 'STORE_BINDING_MISSING';
+        dispatch({
+          type: 'DEPLOY_FAILURE',
+          error: {
+            code: bindingCode,
+            message: `${describeExportError(bindingCode)}（${String((bound && bound.message) || '未返回门店绑定').replace(/[。！!.\s]+$/, '')}）`,
+          },
+        });
+        return;
+      }
       // UX0b：海报素材只传受控引用（项目 ID + 资产 ID），字节由主进程读取。
       const result = await exportProject({
         parentDir: directory,
@@ -4433,6 +4527,9 @@ export default function App() {
         mode: 'development',
         projectId: state.project.activeId || null,
         posterAssetId: state.visual.imageAssetId || null,
+        // 显式绑定：门店 + 后端业务数据版本，二者都必须来自本次绑定，不能省。
+        storeId: bound.storeId,
+        backendVersions: bound.backendVersions,
         candidateOverlay: frontendCandidateOverlay,
       });
       if (result.status === 'ok') {
@@ -4854,6 +4951,32 @@ export default function App() {
     }
   };
 
+  // B5：不要在这里包一层 Fragment —— ScreenReferencePanel 会把 uploadSlot
+  // 通过 cloneElement 注入到候选面板里，包 Fragment 会让上传入口整个消失。
+  const frontendCandidatePanel = (
+    <FrontendCandidatePanel
+      view={frontendView}
+      imageReady={Boolean(state.screenRef.image)}
+      desktopMode={frontendService.mode === 'desktop'}
+      localError={frontendLocalError}
+      notice={screenConsentNotice}
+      consentNotice={screenConsentPrompt ? screenConsentPrompt.notice : null}
+      onConsentConfirm={handleScreenSendConfirm}
+      onConsentCancel={handleScreenSendCancel}
+      onUtteranceChange={handleFrontendUtterance}
+      onTargetPagesChange={handleFrontendTargetPages}
+      onAnalyze={handleFrontendAnalyze}
+      onBuild={handleFrontendBuild}
+      onVerify={handleFrontendVerify}
+      onValidate={handleFrontendValidate}
+      onAdopt={handleFrontendAdopt}
+      onDiscard={handleFrontendDiscard}
+      onCancel={handleFrontendCancel}
+      onRetry={handleFrontendRetry}
+      onReset={handleFrontendReset}
+    />
+  );
+
   function renderStage() {
     switch (phase) {
       case PHASES.FEATURES:
@@ -5025,31 +5148,6 @@ export default function App() {
             onAnalyzeImage={handleAnalyzeStoreImage}
           />
         );
-        // B5：不要在这里包一层 Fragment —— ScreenReferencePanel 会把 uploadSlot
-        // 通过 cloneElement 注入到候选面板里，包 Fragment 会让上传入口整个消失。
-        const frontendCandidatePanel = (
-          <FrontendCandidatePanel
-            view={frontendView}
-            imageReady={Boolean(state.screenRef.image)}
-            desktopMode={frontendService.mode === 'desktop'}
-            localError={frontendLocalError}
-            notice={screenConsentNotice}
-            consentNotice={screenConsentPrompt ? screenConsentPrompt.notice : null}
-            onConsentConfirm={handleScreenSendConfirm}
-            onConsentCancel={handleScreenSendCancel}
-            onUtteranceChange={handleFrontendUtterance}
-            onTargetPagesChange={handleFrontendTargetPages}
-            onAnalyze={handleFrontendAnalyze}
-            onBuild={handleFrontendBuild}
-            onVerify={handleFrontendVerify}
-            onValidate={handleFrontendValidate}
-            onAdopt={handleFrontendAdopt}
-            onDiscard={handleFrontendDiscard}
-            onCancel={handleFrontendCancel}
-            onRetry={handleFrontendRetry}
-            onReset={handleFrontendReset}
-          />
-        );
         const referenceSection = (
           <ScreenReferencePanel
             view={state.screenRef.view}
@@ -5190,6 +5288,11 @@ case PHASES.DEPLOY: {
               staleReason={preflightStaleReason}
               onRerun={runPreflight}
             />
+            {cloudExportApi && cloudLocalId && (
+              <CloudExportPanel key={cloudLocalId} api={cloudExportApi} localId={cloudLocalId}
+                localName={state.project.list.find((project) => project.projectId === cloudLocalId)?.name || state.store.name}
+                revision={state.seq} exportPlan={exportPlanForReview} />
+            )}
             <DeployStep
               status={state.deploy.status}
               steps={DEPLOY_STEPS}
@@ -5465,6 +5568,12 @@ case PHASES.DEPLOY: {
 
   return (
     <>
+      {candidateDialogProject && candidateDialogProject === cloudLocalId && phase !== PHASES.STORE_INFO && (
+        <dialog open aria-label="参考图重构候选" style={{ position: 'fixed', inset: 0, zIndex: 90, width: 'min(52rem, 94vw)', maxHeight: '90vh', overflow: 'auto' }}>
+          <button type="button" onClick={() => setCandidateDialogProject(null)}>关闭预览</button>
+          {frontendCandidatePanel}
+        </dialog>
+      )}
       <AppShell
       sidebar={(
         <Sidebar

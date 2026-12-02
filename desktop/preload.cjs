@@ -22,6 +22,18 @@ ipcRenderer.on('project:flush-request', () => {
   });
 });
 
+// C0-B：关窗时保存失败，主进程中止了这次退出 —— 通知界面保留文档并给出重试/放弃选项。
+const flushFailedListeners = new Set();
+ipcRenderer.on('project:flush-failed', (_event, payload) => {
+  flushFailedListeners.forEach((listener) => {
+    try {
+      listener(payload);
+    } catch (error) {
+      /* 单个监听器失败不影响其他监听器 */
+    }
+  });
+});
+
 // P4：候选前端进度（主进程只推有界阶段信息，不含路径/源码/base64）。
 const frontendProgressListeners = new Set();
 ipcRenderer.on('frontend:progress', (_event, payload) => {
@@ -103,6 +115,20 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
   },
   // @deprecated 旧入口保留一个版本，转发到 composer:export（旧 payload 会得到可读参数错误，不会写文件）
   exportProject: (payload) => ipcRenderer.invoke('composer:export', payload),
+  cloudExport: {
+    scope: (payload) => ipcRenderer.invoke('cloud-export:scope', payload),
+    status: () => ipcRenderer.invoke('cloud-export:status'),
+    login: (payload) => ipcRenderer.invoke('cloud-export:login', payload),
+    logout: (payload) => ipcRenderer.invoke('cloud-export:logout', payload),
+    projects: (payload) => ipcRenderer.invoke('cloud-export:projects', payload),
+    create: (payload) => ipcRenderer.invoke('cloud-export:create', payload),
+    select: (payload) => ipcRenderer.invoke('cloud-export:select', payload),
+    submit: (payload) => ipcRenderer.invoke('cloud-export:submit', payload),
+    job: (payload) => ipcRenderer.invoke('cloud-export:job', payload),
+    action: (payload) => ipcRenderer.invoke('cloud-export:action', payload),
+    download: (payload) => ipcRenderer.invoke('cloud-export:download', payload),
+    open: (payload) => ipcRenderer.invoke('cloud-export:open', payload),
+  },
   pickMaterials: () => ipcRenderer.invoke('generator:pick-materials'),
   openPath: (target) => ipcRenderer.invoke('generator:open-path', target),
   // W4：对话外链的唯一出口（仅 http/https，主进程再校验一次后用系统浏览器打开）。
@@ -146,7 +172,13 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
     flushRequestListeners.add(listener);
     return () => flushRequestListeners.delete(listener);
   },
-  reportFlushDone: () => ipcRenderer.invoke('project:flush-done'),
+  onProjectFlushFailed: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    flushFailedListeners.add(listener);
+    return () => flushFailedListeners.delete(listener);
+  },
+  // 回执要带结果：主进程据此决定「继续退出」还是「中止退出、把窗口留给用户」。
+  reportFlushDone: (payload) => ipcRenderer.invoke('project:flush-done', payload),
 
   // P4：图片驱动前端重构（受控候选前端）。
   // 只暴露 8 个语义 API，全部由主进程重新校验来源/上限/工作区归属；
