@@ -88,9 +88,12 @@ function validateResponseShape(body, contractVersion) {
   assertShape(isPlainObject(draft.fulfillment), '草稿取餐方式格式不合法。');
   assertShape(typeof draft.fulfillment.dineIn === 'boolean' && typeof draft.fulfillment.takeaway === 'boolean', '草稿取餐方式类型不合法。');
   assertShape(Array.isArray(draft.dishes) && draft.dishes.length <= MAX_DISHES, '草稿菜品数量越界。');
+  const seenDishIds = new Set();
   for (const dish of draft.dishes) {
     assertShape(isPlainObject(dish), '菜品格式不合法。');
     assertShape(typeof dish.id === 'string' && dish.id.length > 0 && dish.id.length <= 32, '菜品 id 格式不合法。');
+    assertShape(!seenDishIds.has(dish.id), '菜品 id 重复。');
+    seenDishIds.add(dish.id);
     assertShape(typeof dish.name === 'string' && Array.from(dish.name).length <= 24, '菜品名称格式不合法。');
     assertShape(dish.priceCents === null || Number.isInteger(dish.priceCents), '菜品价格必须是整数分或 null。');
     assertShape(typeof dish.description === 'string' && Array.from(dish.description).length <= 60, '菜品描述格式不合法。');

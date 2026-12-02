@@ -2656,12 +2656,12 @@ export default function App() {
    */
   const handleAgentTurn = async (utterance, {
     retry = false,
+    origin = AGENT_CHAT_ORIGINS.MAIN,
     imageKinds = null,
     // 侧栏本轮附件：显式传入时只发这些图片，不与中间上传区的图片混在一起。
     images: explicitImages = null,
     requireVision = false,
     menuImageFingerprint: requestedMenuFingerprint = '',
-    origin = AGENT_CHAT_ORIGINS.MAIN,
     // 统一会话的菜单识别在任意阶段都可用；主输入框仍只在资料阶段可用。
     allowAnyPhase = false,
   } = {}) => {
